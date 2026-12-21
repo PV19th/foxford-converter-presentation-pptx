@@ -121,8 +121,10 @@ def meta():
              'thumbs_v': version(sorted((pipeline.TEMPLATES / k / 'thumbs').glob('*.jpg')))}
             for k, v in sorted(pipeline.load_templates().items(), key=lambda kv: kv[1].get('order', 99))
             if not v.get('hidden')]  # "hidden": профиль только для тестов, на сайте его нет
-    return {'templates': tpls, 'steps': texts.STEPS, 'manual_checks': texts.MANUAL_CHECKS, 'subjects': texts.SUBJECTS,
+    return {'templates': tpls, 'steps': texts.STEPS, 'clean_steps': texts.CLEAN_STEPS,
+            'manual_checks': texts.MANUAL_CHECKS, 'subjects': texts.SUBJECTS,
             'contact': config.SUPPORT_CONTACT, 'max_upload_mb': config.MAX_UPLOAD_MB,
+            'max_cleanup_mb': config.MAX_CLEANUP_MB,
             'ttl_hours': config.JOB_TTL_HOURS, 'ai': {'available': ai.available(), 'steps': texts.AI_STEPS}}
 
 
@@ -177,6 +179,27 @@ async def create_job(file: UploadFile = File(...), template: str = Form(...), le
     return {'id': job['id']}
 
 
+@app.post('/api/clean')
+async def create_clean_job(file: UploadFile = File(...), compress: bool = Form(False)):
+    name = unicodedata.normalize('NFC', Path(file.filename or 'presentation.pptx').name)
+    if not name.lower().endswith('.pptx'):
+        return _bad('Нужен файл PowerPoint с расширением .pptx. Старый формат .ppt сначала пересохраните в .pptx.')
+    job = jobs.create_clean(name, compress=compress)
+    limit, size = config.MAX_CLEANUP_MB * 1024 * 1024, 0
+    try:
+        with open(jobs.source_path(job['id']), 'wb') as f:
+            while chunk := await file.read(1024 * 1024):
+                size += len(chunk)
+                if size > limit:
+                    f.close(); jobs.discard(job['id'])
+                    return _bad('Файл больше %d МБ. Напишите автору.' % config.MAX_CLEANUP_MB)
+                f.write(chunk)
+    except Exception:
+        jobs.discard(job['id']); raise
+    jobs.submit_clean(job)
+    return {'id': job['id']}
+
+
 @app.get('/api/templates/{tid}/thumbs/{n}.jpg')
 def template_thumb(tid: str, n: int):
     p = pipeline.TEMPLATES / tid / 'thumbs' / ('%d.jpg' % n)
@@ -203,7 +226,10 @@ def download(jid: str, version: str = ''):
     if not job or job['status'] != 'done': return JSONResponse({'error': 'Файл не готов.'}, 404)
     p = config.JOBS / jid / 'result_rules.pptx' if version == 'rules' else jobs.result_path(jid)
     if not p.exists(): return JSONResponse({'error': 'Такого файла нет.'}, 404)
-    suffix = '_новый_без_ИИ.pptx' if version == 'rules' else '_новый.pptx'
+    if job.get('kind') == 'clean':
+        suffix = '_очищенная.pptx'
+    else:
+        suffix = '_новый_без_ИИ.pptx' if version == 'rules' else '_новый.pptx'
     return FileResponse(p, filename=Path(job['filename']).stem + suffix,
                         media_type='application/vnd.openxmlformats-officedocument.presentationml.presentation')
 

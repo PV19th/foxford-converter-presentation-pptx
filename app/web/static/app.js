@@ -3,7 +3,7 @@
   'use strict';
   var $ = function (id) { return document.getElementById(id); };
   var meta = null;          // шаблоны, шаги, тексты памятки — с сервера
-  var state = { template: null, grade: null, file: null, choices: {} };
+  var state = { mode: 'convert', template: null, grade: null, file: null, choices: {}, cleanFile: null };
   var job = null;           // последнее состояние задачи
   var pollTimer = null;
   var slides = [];          // имена картинок слайдов результата
@@ -18,8 +18,23 @@
   }
 
   function show(view) {
-    ['form', 'progress', 'error', 'result'].forEach(function (v) { $('view-' + v).hidden = v !== view; });
+    ['form', 'clean-form', 'progress', 'error', 'result', 'clean-result'].forEach(function (v) {
+      $('view-' + v).hidden = v !== view;
+    });
     window.scrollTo(0, 0);
+  }
+
+  function setMode(mode, updateHash) {
+    state.mode = mode === 'clean' ? 'clean' : 'convert';
+    document.querySelectorAll('[data-mode]').forEach(function (b) {
+      b.setAttribute('aria-pressed', String(b.getAttribute('data-mode') === state.mode));
+    });
+    $('templates').hidden = state.mode === 'clean' || meta.templates.length < 2;
+    if (updateHash) {
+      clearTimeout(pollTimer); job = null;
+      history.replaceState(null, '', state.mode === 'clean' ? location.pathname + '#clean' : location.pathname);
+      show(state.mode === 'clean' ? 'clean-form' : 'form');
+    }
   }
 
   function api(method, url, body) {
@@ -178,12 +193,24 @@
   }
 
   function dropHint() { return 'или нажмите, чтобы выбрать файл · до ' + meta.max_upload_mb + ' МБ'; }
+  function cleanDropHint() { return 'или нажмите, чтобы выбрать файл · до ' + meta.max_cleanup_mb + ' МБ'; }
 
   function formError(msg) { $('form-error').textContent = msg; $('form-error').hidden = !msg; }
+  function cleanError(msg) { $('c-error').textContent = msg; $('c-error').hidden = !msg; }
 
-  function bindForm() {
-    var drop = $('drop'), input = $('file');
-    input.addEventListener('change', function () { setFile(input.files[0]); });
+  function setCleanFile(f) {
+    cleanError('');
+    if (!f) return;
+    if (!/\.pptx$/i.test(f.name)) { cleanError('Нужен файл .pptx. Старый формат .ppt сначала пересохраните в .pptx.'); return; }
+    if (f.size > meta.max_cleanup_mb * 1024 * 1024) { cleanError('Файл больше ' + meta.max_cleanup_mb + ' МБ.'); return; }
+    state.cleanFile = f;
+    $('c-drop').classList.add('has-file');
+    $('c-drop-main').textContent = f.name;
+    $('c-drop-sub').textContent = sizeMb(f.size) + ' · нажмите, чтобы заменить';
+  }
+
+  function bindDrop(drop, input, onFile) {
+    input.addEventListener('change', function () { onFile(input.files[0]); });
     drop.addEventListener('keydown', function (e) { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); input.click(); } });
     ['dragenter', 'dragover'].forEach(function (t) {
       drop.addEventListener(t, function (e) { e.preventDefault(); drop.classList.add('is-over'); });
@@ -191,9 +218,40 @@
     ['dragleave', 'drop'].forEach(function (t) {
       drop.addEventListener(t, function (e) { e.preventDefault(); drop.classList.remove('is-over'); });
     });
-    drop.addEventListener('drop', function (e) { setFile(e.dataTransfer.files[0]); });
+    drop.addEventListener('drop', function (e) { onFile(e.dataTransfer.files[0]); });
+  }
+
+  function bindForm() {
+    bindDrop($('drop'), $('file'), setFile);
     $('lesson').addEventListener('input', function () { this.value = this.value.replace(/\D/g, '').slice(0, 2); });
     $('form').addEventListener('submit', function (e) { e.preventDefault(); submit(); });
+
+    bindDrop($('c-drop'), $('c-file'), setCleanFile);
+    $('c-form').addEventListener('submit', function (e) { e.preventDefault(); submitClean(); });
+  }
+
+  function submitClean() {
+    if (!state.cleanFile) return cleanError('Выберите файл презентации.');
+    cleanError('');
+    var compress = $('c-compress').checked;
+    var fd = new FormData();
+    fd.append('file', state.cleanFile);
+    fd.append('compress', compress ? 'true' : 'false');
+
+    showProgress({ filename: state.cleanFile.name, kind: 'clean', compress: compress, status: 'upload' });
+    var xhr = new XMLHttpRequest();
+    xhr.open('POST', '/api/clean');
+    xhr.upload.onprogress = function (e) {
+      if (e.lengthComputable) showProgress({ filename: state.cleanFile.name, kind: 'clean', compress: compress, status: 'upload', pct: e.loaded / e.total });
+    };
+    xhr.onload = function () {
+      var d = {}; try { d = JSON.parse(xhr.responseText); } catch (_) {}
+      if (xhr.status === 401) { location.href = '/login'; return; }
+      if (xhr.status !== 200) { show('clean-form'); cleanError(d.error || 'Не удалось загрузить файл.'); return; }
+      location.hash = 'job=' + d.id;
+    };
+    xhr.onerror = function () { show('clean-form'); cleanError('Не удалось загрузить файл. Проверьте интернет и попробуйте ещё раз.'); };
+    xhr.send(fd);
   }
 
   function submit() {
@@ -226,22 +284,31 @@
   }
 
   // ---------------------------------------------------------------- ход работы
+  function cleanStepsFor(compress) {
+    return meta.clean_steps.filter(function (s) { return compress || s[0] !== 'shrink'; });
+  }
+
   function showProgress(j) {
+    if (j.kind === 'clean') setMode('clean', false);
+    else if (j.kind !== 'ai') setMode('convert', false);
     show('progress');
     $('p-file').textContent = (j.lesson ? 'Урок ' + j.lesson + ' · ' : '') + j.filename;
-    var steps = j.kind === 'ai' ? meta.ai.steps : meta.steps, now = -1, pct = 0;
+    var steps = j.kind === 'ai' ? meta.ai.steps : j.kind === 'clean' ? cleanStepsFor(j.compress) : meta.steps, now = -1, pct = 0;
     if (j.status === 'upload') {
       $('p-status').textContent = 'Загрузка файла' + (j.pct != null ? ' · ' + Math.round(j.pct * 100) + ' %' : '');
       $('p-sub').textContent = 'Не закрывайте страницу, пока файл загружается.';
       pct = (j.pct || 0) * 0.15;
     } else if (j.status === 'queued') {
       $('p-status').textContent = 'В очереди';
-      $('p-sub').textContent = j.ahead ? 'Перед вами презентаций: ' + j.ahead + '. Обработка одной занимает около минуты.' : 'Сейчас начнём.';
+      $('p-sub').textContent = j.ahead
+        ? 'Перед вами презентаций: ' + j.ahead + (j.kind === 'clean' ? '. Очистка обычно занимает несколько секунд.' : '. Обработка одной занимает около минуты.')
+        : 'Сейчас начнём.';
       pct = 0.15;
     } else {
       now = steps.map(function (s) { return s[0]; }).indexOf(j.step);
       $('p-status').textContent = now >= 0 ? steps[now][1] : 'Обработка';
-      $('p-sub').textContent = j.kind === 'ai' ? 'ИИ-доработка обычно занимает 1–3 минуты.' : 'Обычно это занимает около минуты.';
+      $('p-sub').textContent = j.kind === 'ai' ? 'ИИ-доработка обычно занимает 1–3 минуты.'
+        : j.kind === 'clean' ? 'Обычно это занимает несколько секунд.' : 'Обычно это занимает около минуты.';
       pct = 0.15 + 0.85 * Math.max(now, 0) / steps.length;
     }
     $('p-bar').style.width = Math.round(pct * 100) + '%';
@@ -267,8 +334,11 @@
     clearTimeout(pollTimer);
     api('GET', '/api/jobs/' + id).then(function (j) {
       job = j;
-      if (j.status === 'done') return showResult(j);
-      if (j.status === 'error') return showError(j.error, j);
+      if (j.status === 'done') return j.kind === 'clean' ? showCleanResult(j) : showResult(j);
+      if (j.status === 'error') {
+        if (j.kind === 'clean') setMode('clean', false);
+        return showError(j.error, j);
+      }
       showProgress(j);
       pollTimer = setTimeout(function () { poll(id); }, 1500);
     }).catch(function (e) {
@@ -307,7 +377,54 @@
     return ul;
   }
 
+  function fmtMb(v) { return String(v).replace('.', ',') + ' МБ'; }
+
+  function addStatRow(ul, label, val) {
+    var li = el('li');
+    li.appendChild(el('span', { class: 'muted' }, label));
+    li.appendChild(el('span', { class: 'mono' }, val));
+    ul.appendChild(li);
+  }
+
+  function showCleanResult(j) {
+    var r = j.result;
+    setMode('clean', false);
+    show('clean-result');
+    $('cr-meta').textContent = [r.slides + ' сл.', fmtMb(r.size_before_mb) + ' → ' + fmtMb(r.size_after_mb)].join(' · ');
+    $('cr-file').textContent = j.filename;
+    $('cr-download').href = '/api/jobs/' + j.id + '/download';
+
+    var sizeEl = $('cr-size');
+    sizeEl.textContent = fmtMb(r.size_before_mb) + ' → ' + fmtMb(r.size_after_mb);
+    if (r.saved_pct > 0) sizeEl.appendChild(el('span', { class: 'clean-badge mono' }, '−' + r.saved_pct + ' %'));
+
+    if (r.compressed) {
+      $('cr-size-note').textContent = 'После очистки макетов было ' + fmtMb(r.size_after_clean_mb) + ', затем дополнительно сжаты тяжёлые картинки.';
+    } else if (r.layouts_removed === 0 && r.masters_removed === 0 && r.media_removed === 0 && r.media_deduplicated === 0) {
+      $('cr-size-note').textContent = 'Лишних макетов и неиспользуемых картинок не нашлось — презентация уже аккуратная.';
+    } else {
+      $('cr-size-note').textContent = 'Качество картинок не менялось — удалены только лишние макеты, пустые шаблоны и дубли.';
+    }
+
+    var ul = $('cr-stats'); ul.innerHTML = '';
+    addStatRow(ul, 'Шаблоны (образцы)', r.masters_before + ' → ' + r.masters_after + (r.masters_removed ? ' · −' + r.masters_removed : ''));
+    addStatRow(ul, 'Макеты', r.layouts_before + ' → ' + r.layouts_after + (r.layouts_removed ? ' · −' + r.layouts_removed : ''));
+    addStatRow(ul, 'Медиафайлы', r.media_before + ' → ' + r.media_after + (r.media_removed ? ' · −' + r.media_removed : ''));
+    if (r.media_deduplicated) addStatRow(ul, 'Дубли картинок', 'объединено ' + r.media_deduplicated);
+    addStatRow(ul, 'Слайды', r.slides + ' · без изменений');
+
+    var note = $('cr-note');
+    if (r.masters_after > 1) {
+      note.textContent = 'В презентации осталось шаблонов: ' + r.masters_after +
+        ' — на макетах каждого из них есть слайды, поэтому мы сохранили их, чтобы не потерялось оформление.';
+      note.hidden = false;
+    } else {
+      note.hidden = true;
+    }
+  }
+
   function showResult(j) {
+    setMode('convert', false);
     var r = j.result;
     setRatio(r.ratio);
     show('result');
@@ -410,25 +527,37 @@
 
   // ---------------------------------------------------------------- запуск
   function reset() {
-    clearTimeout(pollTimer); job = null; state.file = null;
-    history.replaceState(null, '', location.pathname);
+    clearTimeout(pollTimer); job = null; state.file = null; state.cleanFile = null;
+    history.replaceState(null, '', state.mode === 'clean' ? location.pathname + '#clean' : location.pathname);
     $('file').value = ''; $('lesson').value = ''; $('subject').value = '';
     $('drop').classList.remove('has-file');
     $('drop-main').textContent = 'Перетащите .pptx сюда';
     $('drop-sub').textContent = dropHint();
-    formError(''); show('form');
+    formError('');
+    $('c-file').value = '';
+    $('c-drop').classList.remove('has-file');
+    $('c-drop-main').textContent = 'Перетащите .pptx сюда';
+    $('c-drop-sub').textContent = cleanDropHint();
+    cleanError('');
+    show(state.mode === 'clean' ? 'clean-form' : 'form');
   }
 
   function route() {
     var m = /job=([0-9a-f]{32})/.exec(location.hash);
-    if (m) poll(m[1]); else show('form');
+    if (m) return poll(m[1]);
+    if (location.hash === '#clean') { setMode('clean', false); show('clean-form'); }
+    else { setMode('convert', false); show('form'); }
   }
 
   api('GET', '/api/meta').then(function (d) {
     meta = d;
     $('drop-sub').textContent = dropHint();
+    $('c-drop-sub').textContent = cleanDropHint();
     meta.subjects.forEach(function (s) { $('subjects').appendChild(el('option', { value: s })); });
     renderTemplates(); bindForm(); bindViewer();
+    document.querySelectorAll('[data-mode]').forEach(function (b) {
+      b.addEventListener('click', function () { setMode(b.getAttribute('data-mode'), true); });
+    });
     document.querySelectorAll('[data-new]').forEach(function (b) { b.addEventListener('click', reset); });
     $('copy-link').addEventListener('click', function () {
       var b = this;

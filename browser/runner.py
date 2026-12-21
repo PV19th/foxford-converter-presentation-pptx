@@ -14,7 +14,7 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent  # в браузере проект разложен как в Docker: /srv/app, /srv/converter…
 if str(ROOT) not in sys.path: sys.path.insert(0, str(ROOT))
-from app import pipeline as P, texts  # noqa: E402
+from app import clean_layouts, pipeline as P, texts  # noqa: E402
 
 log = logging.getLogger('browser')
 
@@ -80,6 +80,25 @@ def convert(src, outdir, filename, template, lesson='', choices=None, subject=''
         data = P.process(src, outdir, lesson, template, progress=step, choices=choices, subject=subject)
         return json.dumps({'result': data}, ensure_ascii=False)
     except P.ConversionError as e:
+        return json.dumps({'error': str(e)}, ensure_ascii=False)
+    except MemoryError:
+        return json.dumps({'error': 'Браузеру не хватило памяти на эту презентацию. Закройте лишние вкладки и попробуйте '
+                                    'ещё раз или воспользуйтесь сайтом.'}, ensure_ascii=False)
+    except Exception:
+        return json.dumps({'error': texts.UNEXPECTED.split('.')[0] + '.', 'trace': traceback.format_exc()}, ensure_ascii=False)
+
+
+def clean(src, outdir, filename, compress=False, progress=None):
+    """Очистка лишних макетов прямо в браузере (app/clean_layouts.py).
+    Возвращает JSON: {'result': …} или {'error': текст для пользователя, 'trace': подробности для автора}."""
+    try:
+        name = unicodedata.normalize('NFC', filename or 'presentation.pptx')
+        if not name.lower().endswith('.pptx'):
+            raise clean_layouts.CleanupError('Нужен файл PowerPoint с расширением .pptx. Старый формат .ppt сначала пересохраните в .pptx.')
+        dst = Path(outdir) / 'result.pptx'
+        data = clean_layouts.clean_pptx(src, dst, compress=bool(compress), progress=progress)
+        return json.dumps({'result': data}, ensure_ascii=False)
+    except (clean_layouts.CleanupError, P.ConversionError) as e:
         return json.dumps({'error': str(e)}, ensure_ascii=False)
     except MemoryError:
         return json.dumps({'error': 'Браузеру не хватило памяти на эту презентацию. Закройте лишние вкладки и попробуйте '

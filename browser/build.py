@@ -24,7 +24,7 @@ CORE = ['pyodide.mjs', 'pyodide.asm.mjs', 'pyodide.asm.wasm', 'python_stdlib.zip
 PACKAGES = ['lxml', 'pillow', 'typing-extensions']  # библиотеки из набора Pyodide (собраны для браузера)
 PYPI = ['python-pptx', 'xlsxwriter']                # чистый Python с pypi.org; версии — из constraints.txt
 FONTS = Path('/usr/share/fonts/truetype/open-sans')
-CODE = ['app/__init__.py', 'app/pipeline.py', 'app/reskin.py', 'app/texts.py', 'browser/runner.py',
+CODE = ['app/__init__.py', 'app/clean_layouts.py', 'app/pipeline.py', 'app/reskin.py', 'app/texts.py', 'browser/runner.py',
         'converter/convert.py', 'converter/engine.py', 'converter/common.py', 'converter/shrink.py', 'converter/verify.py']
 OUT, CACHE = ROOT / 'dist/browser', ROOT / 'dist/browser-cache'
 
@@ -108,9 +108,11 @@ def main():
         if f.name != 'index.html' and not f.name.startswith('.'): shutil.copy(f, OUT / f.name)
     # версия сборки стоит в адресах файлов (?v=…): после обновления браузер не возьмёт старую копию из кеша
     version = digest(sorted(p for p in OUT.rglob('*') if p.is_file()))
-    meta = {'templates': tpls, 'steps': [s for s in texts.STEPS if s[0] != 'render'], 'manual_checks': texts.MANUAL_CHECKS,
+    meta = {'templates': tpls, 'steps': [s for s in texts.STEPS if s[0] != 'render'],
+            'clean_steps': texts.CLEAN_STEPS, 'manual_checks': texts.MANUAL_CHECKS,
             'subjects': texts.SUBJECTS, 'contact': os.environ.get('SUPPORT_CONTACT', ''),
             'max_upload_mb': int(os.environ.get('MAX_UPLOAD_MB') or 100),
+            'max_cleanup_mb': int(os.environ.get('MAX_CLEANUP_MB') or 250),
             'packages': PACKAGES, 'wheels': wheels, 'version': version}
     (OUT / 'meta.json').write_text(json.dumps(meta, ensure_ascii=False), 'utf8')
     (OUT / 'index.html').write_text((web / 'index.html').read_text('utf8').replace('?v=0', '?v=' + version), 'utf8')

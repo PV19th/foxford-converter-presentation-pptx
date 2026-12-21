@@ -12,7 +12,10 @@
 </head>
 <body>
 <header class="top">
-  <nav class="top__side"><a href="/">Перенос</a></nav>
+  <nav class="top__side">
+    <button class="linkbtn" type="button" data-mode="convert" aria-pressed="true">Перенос</button>
+    <button class="linkbtn" type="button" data-mode="clean" aria-pressed="false">Очистка макетов</button>
+  </nav>
   <a class="brand" href="/">Фоксфорд</a>
   <div class="top__side top__side--right">
     <button class="linkbtn" type="button" data-theme-toggle aria-pressed="false">Тёмная</button>
@@ -64,6 +67,40 @@
       <p class="error" id="form-error" role="alert" hidden></p>
       <div class="actions">
         <button class="btn btn--accent" id="submit" type="submit">Перенести в новый шаблон</button>
+      </div>
+    </form>
+  </section>
+
+  <!-- 1б. форма очистки макетов -->
+  <section id="view-clean-form" hidden>
+    <div class="hero">
+      <h1>Очистка макетов</h1>
+      <p class="muted">Удаляет неиспользуемые макеты, пустые копии шаблонов и дубли картинок — оформление слайдов остаётся прежним.</p>
+    </div>
+    <form class="form" id="c-form" novalidate>
+      <div class="row">
+        <div class="row__label mono muted">01<b>Файл</b></div>
+        <div>
+          <label class="drop" id="c-drop" tabindex="0">
+            <input type="file" id="c-file" accept=".pptx" hidden>
+            <span class="drop__main" id="c-drop-main">Перетащите .pptx сюда</span>
+            <span class="mono muted" id="c-drop-sub">или нажмите, чтобы выбрать файл</span>
+          </label>
+        </div>
+      </div>
+      <div class="row">
+        <div class="row__label mono muted">02<b>Сжатие</b></div>
+        <div>
+          <label class="opt">
+            <input type="checkbox" id="c-compress">
+            <span>Сжать тяжёлые картинки, если после очистки файл останется больше 50 МБ</span>
+          </label>
+          <p class="hint mono muted">По умолчанию качество картинок не меняется — удаляются только лишние макеты и дубли</p>
+        </div>
+      </div>
+      <p class="error" id="c-error" role="alert" hidden></p>
+      <div class="actions">
+        <button class="btn btn--accent" id="c-submit" type="submit">Очистить презентацию</button>
       </div>
     </form>
   </section>
@@ -124,6 +161,33 @@
     </div>
     <div class="grid-head"><h2 style="margin:0">Слайды</h2><span class="mono muted" id="r-count"></span></div>
     <div class="grid" id="r-grid"></div>
+  </section>
+
+  <!-- 4б. результат очистки макетов -->
+  <section id="view-clean-result" hidden>
+    <div class="hero"><h1>Готово</h1></div>
+    <div class="result-head">
+      <div>
+        <p class="mono muted" id="cr-meta"></p>
+        <p class="file" id="cr-file"></p>
+      </div>
+      <div class="actions" style="padding-top:0">
+        <a class="btn btn--accent" id="cr-download" href="#">Скачать .pptx</a>
+        <button class="btn" type="button" data-new>Новая презентация</button>
+      </div>
+    </div>
+    <div class="cols">
+      <div class="col">
+        <h2>Размер файла</h2>
+        <p class="clean-big" id="cr-size"></p>
+        <p class="muted" id="cr-size-note" style="margin:0"></p>
+      </div>
+      <div class="col">
+        <h2>Что очищено</h2>
+        <ul class="clean-list" id="cr-stats"></ul>
+      </div>
+    </div>
+    <p class="muted clean-note" id="cr-note" hidden></p>
   </section>
 </main>
 

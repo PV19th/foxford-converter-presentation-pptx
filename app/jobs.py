@@ -4,13 +4,15 @@
 Каждая задача — папка data/jobs/<id>/ с job.json; результаты переживают перезапуск сайта.
 Старые папки удаляются через JOB_TTL_HOURS часов."""
 import json, logging, queue, shutil, threading, time, uuid
-from . import ai, config, pipeline, texts
+from . import ai, clean_layouts, config, pipeline, texts
 
 log = logging.getLogger('jobs')
 _jobs = {}        # id → состояние задачи (то же, что в job.json)
-_pending = []     # id задач в очереди, по порядку
+_pending = []     # id задач конвертации/ИИ в очереди, по порядку
+_clean_pending = []  # id задач очистки макетов в отдельной быстрой очереди (LibreOffice им не нужен)
 _lock = threading.Lock()
 _queue = queue.Queue()
+_clean_queue = queue.Queue()
 
 
 def _dir(jid): return config.JOBS / jid
@@ -33,6 +35,16 @@ def create(filename, template, lesson, choices=None):
     return job
 
 
+def create_clean(filename, compress=False):
+    """Новая задача очистки лишних макетов (без конвертации и LibreOffice)."""
+    jid = uuid.uuid4().hex
+    _dir(jid).mkdir(parents=True)
+    job = {'id': jid, 'kind': 'clean', 'filename': filename, 'compress': bool(compress),
+           'status': 'queued', 'step': None, 'error': None, 'created': time.time()}
+    _save(job)
+    return job
+
+
 def source_path(jid): return _dir(jid) / 'source.pptx'
 
 
@@ -47,6 +59,15 @@ def submit(job):
     _queue.put(job['id'])
     log.info('задача %s: в очереди (%s, %s, %s, %s, %s)', job['id'], job['filename'], job['template'], job['lesson'],
              job.get('subject'), job['choices'])
+
+
+def submit_clean(job):
+    _save(job)
+    with _lock:
+        _jobs[job['id']] = job
+        _clean_pending.append(job['id'])
+    _clean_queue.put(job['id'])
+    log.info('задача %s: в очереди очистки (%s, compress=%s)', job['id'], job['filename'], job.get('compress'))
 
 
 def submit_ai(jid):
@@ -74,14 +95,18 @@ def get(jid):
         if job is None: return None
         out = dict(job)
         if job['status'] == 'queued':
-            busy = any(j['status'] == 'running' for j in _jobs.values())
-            out['ahead'] = (_pending.index(jid) if jid in _pending else 0) + (1 if busy else 0)
+            if job.get('kind') == 'clean':
+                busy = any(j['status'] == 'running' and j.get('kind') == 'clean' for j in _jobs.values())
+                out['ahead'] = (_clean_pending.index(jid) if jid in _clean_pending else 0) + (1 if busy else 0)
+            else:
+                busy = any(j['status'] == 'running' and j.get('kind') != 'clean' for j in _jobs.values())
+                out['ahead'] = (_pending.index(jid) if jid in _pending else 0) + (1 if busy else 0)
     if out['status'] == 'done':
         try:
             out['result'] = json.loads((_dir(jid) / 'result.json').read_text('utf8'))
         except (OSError, ValueError):
             return None
-        out['ai_slides'] = ai.flagged(out['result']) if ai.available() else []
+        out['ai_slides'] = ai.flagged(out['result']) if (out.get('kind') != 'clean' and ai.available()) else []
     return out
 
 
@@ -120,6 +145,46 @@ def _worker():
                 job.update(status='error', error=err, finished=time.time())
             _save(job)
         log.info('задача %s: %s', jid, job['status'])
+
+
+def _clean_worker():
+    while True:
+        jid = _clean_queue.get()
+        with _lock:
+            if jid in _clean_pending: _clean_pending.remove(jid)
+            job = _jobs.get(jid)
+            if job is None: continue
+            job.update(status='running', step=None)
+            _save(job)
+        log.info('задача %s: начата (очистка макетов)', jid)
+
+        def progress(step):
+            with _lock:
+                job['step'] = step
+                _save(job)
+
+        err = None
+        try:
+            data = clean_layouts.clean_pptx(
+                source_path(jid), result_path(jid),
+                compress=job.get('compress', False),
+                progress=progress,
+            )
+            data['kind'] = 'clean'
+            (_dir(jid) / 'result.json').write_text(json.dumps(data, ensure_ascii=False, indent=1), 'utf8')
+            source_path(jid).unlink(missing_ok=True)  # исходник до 200 МБ больше не нужен
+        except (clean_layouts.CleanupError, pipeline.ConversionError) as e:
+            err = str(e)
+        except Exception:
+            log.exception('задача %s: очистка — непредвиденная ошибка', jid)
+            err = texts.UNEXPECTED
+        with _lock:
+            if err is None:
+                job.update(status='done', step=None, finished=time.time())
+            else:
+                job.update(status='error', error=err, finished=time.time())
+            _save(job)
+        log.info('задача %s: очистка — %s', jid, job['status'])
 
 
 def _run_ai(job, progress):
@@ -173,4 +238,5 @@ def start():
             _save(job)
         _jobs[job['id']] = job
     threading.Thread(target=_worker, daemon=True, name='worker').start()
+    threading.Thread(target=_clean_worker, daemon=True, name='clean-worker').start()
     threading.Thread(target=_cleanup, daemon=True, name='cleanup').start()

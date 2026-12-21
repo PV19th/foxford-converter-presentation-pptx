@@ -56,13 +56,36 @@ async function convert(m) {
   post({ status: 'done', result: out.result, file: file }, [file.buffer]);
 }
 
+async function clean(m) {
+  py.FS.mkdirTree('/work');
+  let srcPath = '/work/source.pptx';
+  // WORKERFS читает файл до 200 МБ прямо с диска по частям, не копируя его в память WebAssembly
+  try {
+    py.FS.mkdirTree('/in');
+    const safeFile = new File([m.file], 'source.pptx');
+    py.FS.mount(py.FS.filesystems.WORKERFS, { files: [safeFile] }, '/in');
+    srcPath = '/in/source.pptx';
+  } catch (_) {
+    py.FS.writeFile(srcPath, new Uint8Array(await m.file.arrayBuffer()));
+  }
+  const run = py.runPython('runner.clean');
+  const out = JSON.parse(run.callKwargs(srcPath, '/work', m.file.name, {
+    compress: !!m.compress,
+    progress: (step) => post({ status: 'step', step: step }),
+  }));
+  if (out.error) return post({ status: 'error', error: out.error, trace: out.trace || '' });
+  const file = py.FS.readFile('/work/result.pptx');
+  post({ status: 'done', result: out.result, file: file }, [file.buffer]);
+}
+
 let ready = null;
 self.onmessage = (e) => {
   const m = e.data;
   if (m.type === 'init') {
     ready = init(m.meta);
-    ready.then(() => post({ status: 'ready' }), () => {});  // ошибка загрузки покажется при переносе
+    ready.then(() => post({ status: 'ready' }), () => {});  // ошибка загрузки покажется при запуске
     return;
   }
-  ready.then(() => convert(m)).catch((err) => post({ status: 'error', error: '', trace: String(err && err.stack || err) }));
+  const task = m.type === 'clean' ? () => clean(m) : () => convert(m);
+  ready.then(task).catch((err) => post({ status: 'error', error: '', trace: String(err && err.stack || err) }));
 };
