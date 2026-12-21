@@ -86,7 +86,8 @@ def detect_subject(pptx, subjects):
         if hit: return hit
         grade = next((sp for sp in sps if re.fullmatch(r'\d{1,2} ?класс', _sp_text(sp))), None)
         if grade is None: continue
-        box = lambda sp: next(((int(o.get('x')), int(o.get('y'))) for o in sp.iter(A_ + 'off')), None)
+        box = lambda sp: next(((int(o.get('x')), int(o.get('y'))) for o in sp.iter(A_ + 'off')
+                               if o.get('x') is not None and o.get('y') is not None), None)
         g = box(grade)
         left = [(g[0] - b[0], _sp_text(sp)) for sp in sps if sp is not grade and _sp_text(sp)
                 and (b := box(sp)) and abs(b[1] - g[1]) < 150000 and b[0] < g[0]] if g else []
@@ -165,8 +166,18 @@ def slide_words(pptx, numbers):
 
 def slide_ratio(pptx):
     """Ширина слайда / высота: 1,33 — 4:3 (и 8,27×5,9″ старого шаблона 5–6), 1,78 — 16:9."""
-    with zipfile.ZipFile(pptx) as z: sz = re.search(rb'<p:sldSz[^>]*>', z.read('ppt/presentation.xml')).group(0)
-    return int(re.search(rb'cx="(\d+)"', sz).group(1)) / int(re.search(rb'cy="(\d+)"', sz).group(1))
+    try:
+        with zipfile.ZipFile(pptx) as z:
+            sz = re.search(rb'<(?:\w+:)?sldSz[^>]*>', z.read('ppt/presentation.xml'))
+        if sz:
+            cx, cy = re.search(rb'cx="(\d+)"', sz.group(0)), re.search(rb'cy="(\d+)"', sz.group(0))
+            if cx and cy and int(cy.group(1)):
+                return int(cx.group(1)) / int(cy.group(1))
+    except (OSError, KeyError, zipfile.BadZipFile):
+        pass
+    from pptx import Presentation
+    p = Presentation(pptx)
+    return (p.slide_width / p.slide_height) if p.slide_height else (4 / 3)
 
 
 def paragraphs(pptx):
@@ -302,20 +313,29 @@ def themes_of(path):
 def check_input(path, profile=None):
     if not zipfile.is_zipfile(path):
         raise ConversionError('Файл не похож на презентацию PowerPoint (.pptx).')
-    with zipfile.ZipFile(path) as z:
-        if 'ppt/presentation.xml' not in z.namelist():
-            raise ConversionError('Файл не похож на презентацию PowerPoint (.pptx).')
-    from pptx import Presentation
-    from pptx.opc.constants import RELATIONSHIP_TYPE as RT
-    # тема нового шаблона называется «Шаблон 5–11 (2026) — Фоксфорд»; у индивидуальных — "done_theme" профиля
-    done = ['Шаблон 5–11 (2026)'] + ([profile['done_theme']] if profile and profile.get('done_theme') else [])
-    out = []
-    for n, slide in enumerate(Presentation(path).slides, 1):
-        master = slide.slide_layout.slide_master
-        theme = master.part.part_related_by(RT.THEME).blob.decode('utf8', 'replace')
-        if any(t in theme for t in done):
-            out.append(n)
-    return out
+    try:
+        with zipfile.ZipFile(path) as z:
+            if 'ppt/presentation.xml' not in z.namelist():
+                raise ConversionError('Файл не похож на презентацию PowerPoint (.pptx).')
+        from pptx import Presentation
+        from pptx.opc.constants import RELATIONSHIP_TYPE as RT
+        # тема нового шаблона называется «Шаблон 5–11 (2026) — Фоксфорд»; у индивидуальных — "done_theme" профиля
+        done = ['Шаблон 5–11 (2026)'] + ([profile['done_theme']] if profile and profile.get('done_theme') else [])
+        out = []
+        for n, slide in enumerate(Presentation(path).slides, 1):
+            master = slide.slide_layout.slide_master
+            try:
+                theme = master.part.part_related_by(RT.THEME).blob.decode('utf8', 'replace')
+            except KeyError:
+                continue
+            if any(t in theme for t in done):
+                out.append(n)
+        return out
+    except ConversionError:
+        raise
+    except Exception:
+        log.exception('повреждённый файл презентации: %s', path)
+        raise ConversionError('Файл презентации повреждён или защищён паролем. Пересохраните его в PowerPoint как .pptx.')
 
 
 def check_choices(profile, choices):

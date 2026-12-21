@@ -100,7 +100,10 @@ def apply(slide, edits, size):
         el = by_id.get(e.get('id'))
         if el is None or locked(el): continue
         if e.get('delete'):
-            if not text(el).strip(): el.getparent().remove(el); done += 1
+            if not text(el).strip():
+                el.getparent().remove(el)
+                by_id.pop(e.get('id'), None)
+                done += 1
             continue
         off, ext = _box(el)
         cols = list(el.iter(A + 'gridCol'))
@@ -117,7 +120,8 @@ def apply(slide, edits, size):
             new[0], new[1] = min(max(new[0], 0), W - new[2]), min(max(new[1], 0), H - new[3])
             if cols and new[2] != cur[2]:  # ширина таблицы — сумма колонок
                 total = sum(int(g.get('w')) for g in cols)
-                for g in cols: g.set('w', str(round(int(g.get('w')) * new[2] / total)))
+                if total:
+                    for g in cols: g.set('w', str(round(int(g.get('w')) * new[2] / total)))
             off.set('x', str(new[0])); off.set('y', str(new[1])); ext.set('cx', str(new[2])); ext.set('cy', str(new[3]))
             done += 1
         if e.get('font_pt'):  # по чек-листу кегль только 16, 14 и 12 — берём ближайший

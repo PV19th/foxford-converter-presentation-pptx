@@ -64,8 +64,11 @@ def convert(src, outdir, filename, template, lesson='', choices=None, subject=''
             raise P.ConversionError('Нужен файл PowerPoint с расширением .pptx. Старый формат .ppt сначала пересохраните в .pptx.')
         tpl = P.load_templates().get(template)
         if tpl is None: raise P.ConversionError('Такого шаблона нет.')
-        if isinstance(choices, str): choices = json.loads(choices)  # из браузера выбор слайдов приходит строкой JSON
-        choices = {str(k): int(v) for k, v in (choices or {}).items()}
+        try:
+            if isinstance(choices, str): choices = json.loads(choices)  # из браузера выбор слайдов приходит строкой JSON
+            choices = {str(k): int(v) for k, v in (choices or {}).items()}
+        except (ValueError, TypeError, AttributeError):
+            raise P.ConversionError('Такого варианта слайда нет. Обновите страницу.')
         P.check_input(src, tpl)
         if P.uses_lesson(tpl):
             subject = re.sub(r'\s+', ' ', subject or '').strip()[:40] or P.detect_subject(src, texts.SUBJECTS)

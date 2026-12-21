@@ -357,12 +357,13 @@
     });
 
     slides = r.previews;
+    var pv = j.finished ? '?v=' + Math.round(j.finished * 1000) : '';
     $('r-count').textContent = slides.length + ' шт.';
     var grid = $('r-grid'); grid.innerHTML = '';
     slides.forEach(function (name, i) {
       var cell = el('div');
       var b = el('button', { type: 'button', class: 'thumb', 'aria-label': 'Слайд ' + (i + 1) });
-      b.appendChild(el('img', { src: '/api/jobs/' + j.id + '/thumbs/' + name, alt: '', loading: 'lazy' }));
+      b.appendChild(el('img', { src: '/api/jobs/' + j.id + '/thumbs/' + name + pv, alt: '', loading: 'lazy' }));
       var cap = el('span', { class: 'thumb__cap mono' });
       cap.appendChild(el('span', null, ('0' + (i + 1)).slice(-2)));
       var n = notesBySlide[i + 1];
@@ -383,7 +384,8 @@
   // ---------------------------------------------------------------- просмотр слайда
   function openViewer(i) {
     viewerIndex = Math.max(0, Math.min(slides.length - 1, i));
-    $('v-img').src = '/api/jobs/' + job.id + '/slides/' + slides[viewerIndex];
+    var pv = job && job.finished ? '?v=' + Math.round(job.finished * 1000) : '';
+    $('v-img').src = '/api/jobs/' + job.id + '/slides/' + slides[viewerIndex] + pv;
     $('v-img').alt = 'Слайд ' + (viewerIndex + 1);
     $('v-title').textContent = 'Слайд ' + (viewerIndex + 1) + ' / ' + slides.length;
     $('v-notes').textContent = (notesBySlide[viewerIndex + 1] || []).join(' · ');

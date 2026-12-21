@@ -4,9 +4,11 @@ ANTHROPIC_AUTH_TOKEN + ANTHROPIC_BASE_URL (посредник DS Lab, натив
 
 Один запрос — один слайд: картинки старого и нового слайда, список фигур и замечания конвертера.
 Ответ — строго по схеме SCHEMA: список правок раскладки и короткий комментарий для методиста."""
-import base64, json
+import base64, json, logging
 import anthropic
 from .. import config
+
+log = logging.getLogger('ai')
 
 MODEL = 'claude-opus-5-5'
 EFFORT = 'high'  # раскладка — задача на сообразительность; medium дешевле, но хуже
@@ -61,8 +63,15 @@ def ask(rules, new_image, info, old_image=None, note=None):
         raise AIError('Нет доступа к ИИ: возможно, API Anthropic недоступен из этой страны.')
     except anthropic.RateLimitError:
         raise AIError('ИИ сейчас перегружен. Попробуйте через пару минут.')
+    except anthropic.APITimeoutError:
+        raise AIError('ИИ не ответил вовремя. Попробуйте ещё раз.')
     except anthropic.APIConnectionError:
         raise AIError('Нет связи с ИИ. Проверьте интернет или VPN.')
+    except anthropic.APIStatusError as e:
+        log.error('ошибка API ИИ (%s): %s', e.status_code, e)
+        if e.status_code >= 500 or e.status_code == 529:
+            raise AIError('Сервис ИИ временно недоступен (ошибка %d). Попробуйте через пару минут.' % e.status_code)
+        raise AIError('Ошибка сервиса ИИ (%d). Подробности — в журнале.' % e.status_code)
     u = r.usage
     cost = (u.input_tokens * PRICE_IN + (u.cache_creation_input_tokens or 0) * PRICE_CACHE_WRITE
             + (u.cache_read_input_tokens or 0) * PRICE_CACHE_READ + u.output_tokens * PRICE_OUT) / 1e6

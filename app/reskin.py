@@ -178,9 +178,14 @@ def pin_positions(slide, el_list):
 def theme_colors(master):
     """{имя цвета: HEX} темы мастера. Синонимы bg1/tx1/bg2/tx2 — по карте цветов мастера: в шаблонах из
     Google Slides она переставлена (bg2 — тёмный dk2, tx2 — светлый lt2)."""
-    t = etree.fromstring(master.part.part_related_by(RT.THEME).blob)
+    try:
+        t = etree.fromstring(master.part.part_related_by(RT.THEME).blob)
+    except KeyError:
+        return {}
+    cs = t.find('.//' + A + 'clrScheme')
+    if cs is None: return {}
     out = {etree.QName(c).localname: (c[0].get('val') or c[0].get('lastClr') or '').upper()
-           for c in t.find('.//' + A + 'clrScheme')}
+           for c in cs if len(c)}
     cmap = master._element.find(P + 'clrMap')
     for alias, default in (('bg1', 'lt1'), ('tx1', 'dk1'), ('bg2', 'lt2'), ('tx2', 'dk2')):
         out[alias] = out.get(cmap.get(alias, default) if cmap is not None else default)
@@ -287,7 +292,10 @@ class Reskin:
             self._remap(el, src.part, s.part)
             tree.append(el)
         bg = src._element.find(P + 'cSld/' + P + 'bg')
-        if keep_bg and bg is not None: s._element.find(P + 'cSld').insert(0, copy.deepcopy(bg))
+        if keep_bg and bg is not None:
+            nbg = copy.deepcopy(bg)
+            self._remap(nbg, src.part, s.part)
+            s._element.find(P + 'cSld').insert(0, nbg)
         for tag in ('transition', 'timing'):
             t = src._element.find(P + tag)
             if t is not None: s._element.append(copy.deepcopy(t))

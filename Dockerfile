@@ -37,9 +37,10 @@ COPY app/ app/
 # базы профилей на фирменном шаблоне собираются скриптом (base/generated/)
 RUN python3 tools/build_base.py
 
-# конвертер ищет assets/ со стикерами в CONV_DIR
-ENV CONV_DIR=/srv
+# конвертер ищет assets/ со стикерами в CONV_DIR; FORWARDED_ALLOW_IPS — доверять заголовкам локального/Docker-прокси
+ENV CONV_DIR=/srv \
+    FORWARDED_ALLOW_IPS=127.0.0.1,::1,10.0.0.0/8,172.16.0.0/12,192.168.0.0/16
 
 EXPOSE 8000
 # один процесс: очередь задач живёт в памяти, soffice — строго по одной задаче
-CMD ["uvicorn", "app.main:app", "--host", "0.0.0.0", "--port", "8000", "--workers", "1"]
+CMD ["uvicorn", "app.main:app", "--host", "0.0.0.0", "--port", "8000", "--workers", "1", "--proxy-headers"]

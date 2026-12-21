@@ -3,7 +3,7 @@
 
 Запуск: uvicorn app.main:app --host 0.0.0.0 --port 8000 --workers 1
 (только один процесс — очередь живёт в памяти)."""
-import hashlib, hmac, json, logging, re, time, unicodedata
+import asyncio, hashlib, hmac, json, logging, re, time, unicodedata
 from contextlib import asynccontextmanager
 from logging.handlers import RotatingFileHandler
 from pathlib import Path
@@ -67,7 +67,7 @@ def version(paths):
 
 def page(name):
     html = (WEB / name).read_text('utf8')
-    for f in ('style.css', 'app.js'):
+    for f in ('style.css', 'app.js', 'theme.js'):
         html = html.replace('/static/%s"' % f, '/static/%s?v=%s"' % (f, version([WEB / 'static' / f])))
     if config.LOCAL_MODE:  # в приложении на компьютере входа нет — и кнопки «Выйти» тоже
         html = re.sub(r'<form method="post" action="/logout">.*?</form>', '', html)
@@ -83,11 +83,15 @@ def login_page():
 @app.post('/login')
 def login(request: Request, password: str = Form('')):
     ip = request.client.host if request.client else '?'
-    recent = [t for t in _fails.get(ip, []) if t > time.time() - 600]
+    now = time.time()
+    if len(_fails) > 1000:
+        for k in [k for k, ts in _fails.items() if not any(t > now - 600 for t in ts)]:
+            _fails.pop(k, None)
+    recent = [t for t in _fails.get(ip, []) if t > now - 600]
     if len(recent) >= 10:
         return RedirectResponse('/login?e=wait', 303)
     if not config.APP_PASSWORD or not hmac.compare_digest(password, config.APP_PASSWORD):
-        _fails[ip] = recent + [time.time()]
+        _fails[ip] = recent + [now]
         log.warning('неверный пароль с %s', ip)
         return RedirectResponse('/login?e=1', 303)
     _fails.pop(ip, None)
@@ -143,29 +147,32 @@ async def create_job(file: UploadFile = File(...), template: str = Form(...), le
     try:
         choices = {str(k): int(v) for k, v in json.loads(choices).items()}
         pipeline.check_choices(tpl, choices)
-    except (ValueError, AttributeError, pipeline.ConversionError):
+    except (ValueError, TypeError, AttributeError, pipeline.ConversionError):
         return _bad('Такого варианта слайда нет. Обновите страницу.')
     subject = re.sub(r'\s+', ' ', subject).strip()[:40]
     job = jobs.create(name, template, lesson, choices)
     limit, size = config.MAX_UPLOAD_MB * 1024 * 1024, 0
-    with open(jobs.source_path(job['id']), 'wb') as f:
-        while chunk := await file.read(1024 * 1024):
-            size += len(chunk)
-            if size > limit:
-                f.close(); jobs.discard(job['id'])
-                return _bad('Файл больше %d МБ. Сожмите картинки или напишите автору.' % config.MAX_UPLOAD_MB)
-            f.write(chunk)
     try:
-        pipeline.check_input(jobs.source_path(job['id']), tpl)
+        with open(jobs.source_path(job['id']), 'wb') as f:
+            while chunk := await file.read(1024 * 1024):
+                size += len(chunk)
+                if size > limit:
+                    f.close(); jobs.discard(job['id'])
+                    return _bad('Файл больше %d МБ. Сожмите картинки или напишите автору.' % config.MAX_UPLOAD_MB)
+                f.write(chunk)
+        await asyncio.to_thread(pipeline.check_input, jobs.source_path(job['id']), tpl)
+        if not pipeline.uses_lesson(tpl):
+            jobs.submit(job)
+            return {'id': job['id']}
+        job['subject'] = subject or await asyncio.to_thread(
+            pipeline.detect_subject, jobs.source_path(job['id']), texts.SUBJECTS)
+        if not job['subject']:
+            jobs.discard(job['id'])
+            return _bad('Не нашли предмет на титуле старой презентации — впишите его в поле «Предмет».')
     except pipeline.ConversionError as e:
         jobs.discard(job['id']); return _bad(str(e))
-    if not pipeline.uses_lesson(tpl):
-        jobs.submit(job)
-        return {'id': job['id']}
-    job['subject'] = subject or pipeline.detect_subject(jobs.source_path(job['id']), texts.SUBJECTS)
-    if not job['subject']:
-        jobs.discard(job['id'])
-        return _bad('Не нашли предмет на титуле старой презентации — впишите его в поле «Предмет».')
+    except Exception:
+        jobs.discard(job['id']); raise
     jobs.submit(job)
     return {'id': job['id']}
 
@@ -208,7 +215,7 @@ def start_ai(jid: str):
     if not ai.available(): return _bad('ИИ не подключён: на сервере не задан ключ API.')
     if not job.get('ai_slides'): return _bad('Нечего дорабатывать: конвертер не пометил слайдов.')
     if not (config.JOBS / jid / 'source.pptx').exists(): return _bad('Старая презентация уже удалена — загрузите её ещё раз.')
-    jobs.submit_ai(jid)
+    if not jobs.submit_ai(jid): return _bad('ИИ-доработка уже запущена или задача удалена.')
     return {'id': jid}
 
 
