@@ -97,6 +97,7 @@ def main():
         for t in thumbs: shutil.copy(t, OUT / 'thumbs' / k / t.name)
         # то же, что /api/meta на сайте (app/main.py), плюс "bases": какой файл базы нужен классу
         tpls.append({'id': k, 'name': v['name'], 'grades': grades, 'group': v.get('group'), 'lesson': P.uses_lesson(v),
+                     'exams': v.get('exams'),
                      'choices': [dict(c, key=key) for key, c in v.get('choices', {}).items()],
                      'ratio': v.get('ratio', '4 / 3'), 'thumbs_v': digest(thumbs), 'bases': bases})
         print('шаблон «%s»: %s' % (v['name'], ', '.join(sorted(set(bases.values())))))

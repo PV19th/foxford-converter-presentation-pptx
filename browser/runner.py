@@ -55,7 +55,7 @@ P.render = lambda pptx, outdir, *a, **k: []
 P.ensure_base = lambda template_id: None
 
 
-def convert(src, outdir, filename, template, lesson='', choices=None, subject='', progress=None):
+def convert(src, outdir, filename, template, lesson='', choices=None, subject='', exam='', progress=None):
     """Проверки те же, что у сайта при загрузке файла (app/main.py, create_job), затем pipeline.process.
     Возвращает JSON: {'result': …} или {'error': текст для пользователя, 'trace': подробности для автора}."""
     try:
@@ -74,10 +74,19 @@ def convert(src, outdir, filename, template, lesson='', choices=None, subject=''
             subject = re.sub(r'\s+', ' ', subject or '').strip()[:40] or P.detect_subject(src, texts.SUBJECTS)
             if not subject:
                 raise P.ConversionError('Не нашли предмет на титуле старой презентации — впишите его в поле «Предмет».')
+            if tpl.get('exams'):
+                exam = (exam or '').strip().upper()
+                if exam and exam not in tpl['exams']:
+                    raise P.ConversionError('Выберите экзамен: %s.' % ' или '.join(tpl['exams']))
+                exam = exam or P.detect_exam(src, name, tpl['exams'])
+                if not exam:
+                    raise P.ConversionError('Не нашли ОГЭ или ЕГЭ в презентации — выберите экзамен в поле «Экзамен».')
+            else:
+                exam = None
         else:
-            lesson, subject = '', None
+            lesson, subject, exam = '', None, None
         step = lambda s: progress(s) if progress and s != 'render' else None  # шага «превью» здесь нет
-        data = P.process(src, outdir, lesson, template, progress=step, choices=choices, subject=subject)
+        data = P.process(src, outdir, lesson, template, progress=step, choices=choices, subject=subject, exam=exam)
         return json.dumps({'result': data}, ensure_ascii=False)
     except P.ConversionError as e:
         return json.dumps({'error': str(e)}, ensure_ascii=False)

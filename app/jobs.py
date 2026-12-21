@@ -131,7 +131,7 @@ def _worker():
             continue
         err = None
         try:
-            pipeline.process(source_path(jid), _dir(jid), job['lesson'], job['template'], progress, job.get('choices'), job.get('subject'))
+            pipeline.process(source_path(jid), _dir(jid), job['lesson'], job['template'], progress, job.get('choices'), job.get('subject'), job.get('exam'))
             (_dir(jid) / 'converted.pptx').unlink(missing_ok=True)  # source.pptx нужен ИИ-доработке
         except pipeline.ConversionError as e:
             err = str(e)

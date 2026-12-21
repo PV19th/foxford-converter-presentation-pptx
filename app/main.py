@@ -116,6 +116,7 @@ def meta():
     tpls = [{'id': k, 'name': v['name'], 'grades': pipeline.profile_grades(v),
              'group': v.get('group'),  # «Индивидуальные шаблоны» — выпадающий список в полосе шаблонов
              'lesson': pipeline.uses_lesson(v),  # нужны ли класс, номер урока и предмет
+             'exams': v.get('exams'),            # ['ОГЭ', 'ЕГЭ'] для Фоксфорд.Экзамены
              'choices': [dict(c, key=key) for key, c in v.get('choices', {}).items()],
              'ratio': v.get('ratio', '4 / 3'),
              'thumbs_v': version(sorted((pipeline.TEMPLATES / k / 'thumbs').glob('*.jpg')))}
@@ -133,7 +134,7 @@ def _bad(msg): return JSONResponse({'error': msg}, 400)
 
 @app.post('/api/jobs')
 async def create_job(file: UploadFile = File(...), template: str = Form(...), lesson: str = Form(''),
-                     choices: str = Form('{}'), subject: str = Form('')):
+                     choices: str = Form('{}'), subject: str = Form(''), exam: str = Form('')):
     # macOS присылает «й» двумя символами — приводим, чтобы имя скачанного файла было обычным
     name = unicodedata.normalize('NFC', Path(file.filename or 'presentation.pptx').name)
     if not name.lower().endswith('.pptx'):
@@ -152,6 +153,9 @@ async def create_job(file: UploadFile = File(...), template: str = Form(...), le
     except (ValueError, TypeError, AttributeError, pipeline.ConversionError):
         return _bad('Такого варианта слайда нет. Обновите страницу.')
     subject = re.sub(r'\s+', ' ', subject).strip()[:40]
+    exam = exam.strip().upper()
+    if tpl.get('exams') and exam and exam not in tpl['exams']:
+        return _bad('Выберите экзамен: %s.' % ' или '.join(tpl['exams']))
     job = jobs.create(name, template, lesson, choices)
     limit, size = config.MAX_UPLOAD_MB * 1024 * 1024, 0
     try:
@@ -171,6 +175,12 @@ async def create_job(file: UploadFile = File(...), template: str = Form(...), le
         if not job['subject']:
             jobs.discard(job['id'])
             return _bad('Не нашли предмет на титуле старой презентации — впишите его в поле «Предмет».')
+        if tpl.get('exams'):
+            job['exam'] = exam or await asyncio.to_thread(
+                pipeline.detect_exam, jobs.source_path(job['id']), name, tpl['exams'])
+            if not job['exam']:
+                jobs.discard(job['id'])
+                return _bad('Не нашли ОГЭ или ЕГЭ в презентации — выберите экзамен в поле «Экзамен».')
     except pipeline.ConversionError as e:
         jobs.discard(job['id']); return _bad(str(e))
     except Exception:

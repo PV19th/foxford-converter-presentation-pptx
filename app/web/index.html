@@ -22,7 +22,7 @@
     <form method="post" action="/logout"><button class="linkbtn" type="submit">Выйти</button></form>
   </div>
 </header>
-<div class="subbar" id="templates" role="group" aria-label="Шаблон"><span class="subbar__label mono muted">Шаблон</span></div>
+<div class="subbar" id="templates" role="group" aria-label="Шаблон"></div>
 
 <main>
   <!-- 1. форма -->
@@ -61,6 +61,13 @@
                  placeholder="Например, Биология">
           <datalist id="subjects"></datalist>
           <p class="hint mono muted">Можно оставить пустым — предмет подставится из старой презентации</p>
+        </div>
+      </div>
+      <div class="row" id="row-exam" hidden>
+        <div class="row__label mono muted">05<b>Экзамен</b></div>
+        <div>
+          <div class="seg" id="exams" role="group" aria-label="Экзамен"></div>
+          <p class="hint mono muted">По умолчанию определится из презентации — если нет, выберите вручную</p>
         </div>
       </div>
       <div id="choice-rows"></div>  <!-- варианты слайдов шаблона: титул, прощание… -->

@@ -42,9 +42,18 @@ DECOR_VAZHNO = {'4438fd9d35'}
 DECOR_Q = {'97b5376175'}
 
 # ---------- цвета ----------
-FILL_MAP = {'AC6CFF': '641FF1', 'B26CF7': '641FF1', 'B963FF': '641FF1', 'FF9900': 'FF9900', 'FE9400': 'FF9900',
-            'FFFFFF': 'FFFFFF', 'FBE7FF': 'EEE5FF', 'FFE7FD': 'EEE5FF', 'E0F7FF': 'CCEAFF', 'AAE0F6': 'CCEAFF',
-            'EAFF6B': 'FFFED6', 'FEEAC7': 'FFEED7'}
+# По умолчанию — палитра 5–11; другой шаблон (например, Фоксфорд.Экзамены) передаёт свою в CONV_DONOR["palette"]
+PAL = {'primary': '641FF1', 'primary_light': 'EEE5FF', 'warm': 'FF9900', 'warm_light': 'FFEED7',
+       'cool': '71D2FF', 'cool_light': 'CCEAFF', 'soft': 'FFFED6'}
+if _os.environ.get('CONV_DONOR'):
+    import json as _json
+    PAL.update(_json.loads(_os.environ['CONV_DONOR']).get('palette') or {})
+
+FILL_MAP = {'AC6CFF': PAL['primary'], 'B26CF7': PAL['primary'], 'B963FF': PAL['primary'],
+            'FF9900': PAL['warm'], 'FE9400': PAL['warm'],
+            'FFFFFF': 'FFFFFF', 'FBE7FF': PAL['primary_light'], 'FFE7FD': PAL['primary_light'],
+            'E0F7FF': PAL['cool_light'], 'AAE0F6': PAL['cool_light'],
+            'EAFF6B': PAL['soft'], 'FEEAC7': PAL['warm_light']}
 
 
 def hsv(h):
@@ -58,11 +67,11 @@ def map_fill(h):
     v, c, (r, g, b) = hsv(h)
     if c < 0.08: return h  # серые/белые/чёрные
     if v > 0.85 and c < 0.35:  # пастель
-        if b >= r and b >= g: return 'CCEAFF' if g > r else 'EEE5FF'
-        if r > b and g > b: return 'FFFED6' if g > 0.9 else 'FFEED7'
-        return 'EEE5FF'
-    if r > 0.8 and g > 0.4 and b < 0.3: return 'FF9900'
-    return '641FF1'
+        if b >= r and b >= g: return PAL['cool_light'] if g > r else PAL['primary_light']
+        if r > b and g > b: return PAL['soft'] if g > 0.9 else PAL['warm_light']
+        return PAL['primary_light']
+    if r > 0.8 and g > 0.4 and b < 0.3: return PAL['warm']
+    return PAL['primary']
 
 
 def map_line(h):
@@ -72,7 +81,7 @@ def map_line(h):
 def map_text(h):
     v, c, (r, g, b) = hsv(h)
     if v > 0.93 and c < 0.1: return 'FFFFFF'
-    if c > 0.25: return '641FF1'
+    if c > 0.25: return PAL['primary']
     return '0F1115'
 
 

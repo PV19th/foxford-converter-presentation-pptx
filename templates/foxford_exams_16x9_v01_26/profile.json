@@ -1,0 +1,59 @@
+{
+  "name": "Фоксфорд.Экзамены",
+  "order": 3,
+  "engine": "rules",
+  "ratio": "16 / 9",
+  "done_theme": "Фоксфорд Экзамены (9-11) NEW",
+  "exams": ["ОГЭ", "ЕГЭ"],
+  "test_inputs": "test_inputs/old/16x9",
+  "palette": {
+    "primary": "083AAB",
+    "primary_light": "C8D6FF",
+    "warm": "FF6F00",
+    "warm_light": "FFE7C7",
+    "cool": "42E3B4",
+    "cool_light": "CEF5E7",
+    "soft": "FFE7C7"
+  },
+  "base_recipe": {
+    "template": "base/template_exams_16x9_v01_26.pptx",
+    "output": "base/generated/foxford_exams_16x9_v01_26.pptx",
+    "titles": [5, 6, 7, 8],
+    "dividers": [10, 12],
+    "plans": [29],
+    "links": [95]
+  },
+  "choices": {
+    "title": {"label": "Титул", "slides": [5, 6, 7, 8], "default": 5,
+              "hint": "Подберите под настроение урока. Название и теги подставятся сами"},
+    "motivation": {"label": "Мотивашка", "slides": [21, 22, 23, 24, 25, 131, 132], "optional": true,
+                   "hint": "Заменит мотивирующий слайд старой презентации. 06–07 — для уроков английского"},
+    "mood": {"label": "Рефлексия: настроение", "slides": [76, 77, 78, 79, 81], "optional": true,
+             "hint": "Заменит слайд «Твоё настроение сегодня?» / «Как настроение?»"},
+    "lesson_end": {"label": "Рефлексия: итог урока", "slides": [75, 80], "optional": true,
+                   "hint": "Заменит слайд «Как прошёл урок?» / итог урока"},
+    "rating": {"label": "Оценка урока", "slides": [83, 84], "optional": true,
+               "hint": "Заменит слайд «Как вы оцениваете урок?»"},
+    "bye": {"label": "Прощание", "slides": [86, 87, 88, 134, 135], "default": 86,
+            "hint": "Последний слайд урока. 04–05 — для уроков английского"}
+  },
+  "stub_phrases": ["Перечислительная комбинаторика", "Описание темы", "Напиши название раздела",
+                   "Добавь описание", "Заголовок слайда", "Подзаголовок", "Текст",
+                   "У короля с королевой", "Реплика диалога", "Небольшой текст",
+                   "Модуль 5", "foxford.ru/wiki", "Интернет-энциклопедия по школьным предметам"],
+  "grade_aliases": {"10": "9", "11": "9"},
+  "grades": {
+    "9": {
+      "base": "base/generated/foxford_exams_16x9_v01_26.pptx",
+      "donor": {
+        "title": 5,
+        "plan": 29,
+        "summary": 29,
+        "links": 95,
+        "bye": 86,
+        "dividers": [12, 10],
+        "content": [41, 42, 43]
+      }
+    }
+  }
+}

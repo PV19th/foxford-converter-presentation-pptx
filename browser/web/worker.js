@@ -48,7 +48,7 @@ async function convert(m) {
   py.FS.writeFile('/work/source.pptx', new Uint8Array(await m.file.arrayBuffer()));
   const run = py.runPython('runner.convert');
   const out = JSON.parse(run.callKwargs('/work/source.pptx', '/work', m.file.name, m.template, m.lesson, {
-    choices: JSON.stringify(m.choices), subject: m.subject,
+    choices: JSON.stringify(m.choices), subject: m.subject, exam: m.exam || '',
     progress: (step) => post({ status: 'step', step: step }),
   }));
   if (out.error) return post({ status: 'error', error: out.error, trace: out.trace || '' });

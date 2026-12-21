@@ -66,7 +66,16 @@ def ph_type(el):
 def clean_title(s, th):
     tree = s.shapes._spTree
     for el in list(tree.iter(P + 'sp')):
-        if ph_type(el) == 'subTitle': el.getparent().remove(el)
+        if ph_type(el) == 'subTitle':
+            txt = text_of(el).strip()
+            if '|' in txt:
+                # Фоксфорд.Экзамены: единая строка тегов «Физика | ЕГЭ | Урок 16 | Модуль 5» → «История | ЕГЭ | Урок 16»
+                first = el.find('.//a:r/a:t', NS)
+                if first is not None:
+                    first.text = 'История | ЕГЭ | Урок 16'
+                    for r in el.findall('.//a:r', NS)[1:]: r.getparent().remove(r)
+            else:
+                el.getparent().remove(el)
     tags = sorted([el for el in tree.iter(P + 'sp') if ph_type(el) is None and bbox(el) and bbox(el)[1] > th - 1.5 * 914400
                    and text_of(el).strip()], key=lambda e: bbox(e)[0])
     # «Предмет · N класс · Модуль 1 · Урок 16» → «Предмет · N класс · Урок 16»
@@ -85,7 +94,51 @@ def clean_title(s, th):
 
 
 def clean_divider(s):
-    """Описание-заглушку «Добавь описание…» оставляем: конвертер подставит описание из исходника или уберёт её."""
+    """Описание-заглушку «Добавь описание…» оставляем: конвертер подставит описание из исходника или уберёт её.
+    На отдельных отбивках шаблона (Экзамены сл. 10) оставлен чужой текст в подзаголовке — приводим к «Добавь описание»."""
+    for el in s.shapes._spTree.iter(P + 'sp'):
+        if ph_type(el) == 'subTitle' and not text_of(el).strip().startswith('Добавь описание'):
+            first = el.find('.//a:r/a:t', NS)
+            if first is not None:
+                first.text = 'Добавь описание'
+                for r in el.findall('.//a:r', NS)[1:]: r.getparent().remove(r)
+                for p in el.findall('.//a:p', NS)[1:]: p.getparent().remove(p)
+
+
+def clean_plan(s):
+    """Таблица донора плана/итогов в шаблоне Экзамены (сл. 29): выравнивание влево, компактная высота строк
+    и один чистый абзац вместо «Подзаголовок\\nТекст»."""
+    for tr in s._element.findall('.//a:tbl/a:tr', NS):
+        tr.set('h', '500000')  # ~0,55″ вместо 1,0″, чтобы 4–6 пунктов плана и итогов помещались выше номера слайда
+        tcs = tr.findall('a:tc', NS)
+        for tc in tcs:
+            tcPr = tc.find('a:tcPr', NS)
+            if tcPr is not None:
+                tcPr.set('marT', '72000'); tcPr.set('marB', '72000')
+        if len(tcs) < 2: continue
+        tb = tcs[1].find('a:txBody', NS)
+        if tb is None: continue
+        ps = tb.findall('a:p', NS)
+        for p in ps[1:]: tb.remove(p)
+        p0 = ps[0]
+        pPr = p0.find('a:pPr', NS)
+        if pPr is not None: pPr.set('algn', 'l')
+        rs = p0.findall('a:r', NS)
+        for ch in list(p0):
+            if etree.QName(ch).localname == 'br': p0.remove(ch)
+        if rs:
+            t = rs[0].find('a:t', NS)
+            if t is not None: t.text = 'Текст'
+            for r in rs[1:]: p0.remove(r)
+
+
+def clean_links(s):
+    """Слайд ссылок в шаблоне Экзамены (сл. 95): убираем описание Учебника и фото ученика, чтобы список ссылок лёг свободно."""
+    tree = s.shapes._spTree
+    for el in list(tree)[2:]:
+        ln = etree.QName(el).localname
+        if ln == 'pic' or (ln == 'sp' and ph_type(el) is None):
+            tree.remove(el)
 
 
 def build(profile_dir):
@@ -93,16 +146,19 @@ def build(profile_dir):
     r = profile.get('base_recipe')
     if not r: return None
     out = ROOT / r['output']
-    inputs = [ROOT / r['template'], profile_dir / 'profile.json', Path(__file__)] + [ROOT / f for f, _ in r['append']]
+    append = r.get('append', [])
+    inputs = [ROOT / r['template'], profile_dir / 'profile.json', Path(__file__)] + [ROOT / f for f, _ in append]
     if out.exists() and out.stat().st_mtime >= max(p.stat().st_mtime for p in inputs):
         return out  # база свежая
     prs = Presentation(ROOT / r['template'])
     slides = list(prs.slides)
     for n in r.get('titles', []): clean_title(slides[n - 1], prs.slide_height)
     for n in r.get('dividers', []): clean_divider(slides[n - 1])
+    for n in r.get('plans', []): clean_plan(slides[n - 1])
+    for n in r.get('links', []): clean_links(slides[n - 1])
     layouts = layouts_by_name(prs)
     n = len(slides)
-    for f, nums in r['append']:
+    for f, nums in append:
         lesson = Presentation(ROOT / f)
         src, vs = list(lesson.slides), prs.slide_height / lesson.slide_height
         for k in nums:

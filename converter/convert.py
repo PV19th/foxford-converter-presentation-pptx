@@ -100,12 +100,12 @@ def classify(s, i):
     if 'УВИДИМСЯ' in t: return 'bye'
     if 'faa3488e67' in hs or '05467b9d2c' in hs: return 'divider'
     tl = title.lower()
-    if tl.startswith('план урока'): return 'plan'
-    if tl.startswith('что нас ждёт') or tl.startswith('что нас ждет'): return 'wait'
-    if tl.startswith('ссылки'): return 'links'
+    if DONOR.get('plan') and tl.startswith('план урока'): return 'plan'
+    if DONOR.get('wait') and (tl.startswith('что нас ждёт') or tl.startswith('что нас ждет')): return 'wait'
+    if DONOR.get('links') and tl.startswith('ссылки'): return 'links'
     circles = [el for el in s.shapes._spTree if etree.QName(el).localname == 'sp' and text_of(el).strip() == '5']
-    if len(circles) >= 2: return 'reflection'
-    if tl.startswith('подведём итоги') or tl.startswith('подведем итоги'): return 'summary'
+    if DONOR.get('reflection') and len(circles) >= 2: return 'reflection'
+    if DONOR.get('summary') and (tl.startswith('подведём итоги') or tl.startswith('подведем итоги')): return 'summary'
     if DONOR.get('why'):
         top = src_items_by_y(s, lambda ne, el: len(text_of(ne).strip()) > 3 and 'навигации' not in text_of(ne))
         if top and re.match(r'(почему стоит посмотреть|зачем смотреть)', text_of(top[0][2]).strip().lower()): return 'why'
@@ -734,7 +734,7 @@ def transfer_content(bld, src, dst, report):
                     if host is None or area_int(it.b, bb) > area_int(host.b, bb): host = it
         if host is not None:
             f = host.el.find('p:spPr/a:solidFill/a:srgbClr', NS)
-            if f is not None and f.get('val') in ('CCEAFF', 'EEE5FF'): f.set('val', 'FFFED6')
+            if f is not None and f.get('val') in (PAL['cool_light'], PAL['primary_light']): f.set('val', PAL['soft'])
             hb = host.b
             sz = int(min(0.95 * IN, max(0.72 * IN, hb[3] + 0.2 * IN)))
             hb[2] = min(hb[2], RM - sz - int(0.1 * IN) - hb[0]); set_bbox(host.el, hb)
@@ -844,7 +844,7 @@ def lift_tabs(items):
 
 
 ARROW_GEOMS = ('homePlate', 'chevron', 'pentagon')
-PAIR = {'641FF1': 'EEE5FF', 'FF9900': 'FFEED7', '71D2FF': 'CCEAFF'}  # ярлык или номер → его карточка
+PAIR = {PAL['primary']: PAL['primary_light'], PAL['warm']: PAL['warm_light'], PAL['cool']: PAL['cool_light']}  # ярлык или номер → его карточка
 
 
 def _fill_hex(el):
@@ -918,9 +918,9 @@ def pair_colors(items):
     for m, c, tag, filled in marks:
         if tag: rows.setdefault(row_of(c), []).append((m, filled))
     for row in rows.values():  # два одинаковых ярлыка над карточками с заливкой — разного цвета (9.07 сл. 36)
-        if len(row) == 2 and all(f for _, f in row) and _fill_hex(row[0][0].el) == _fill_hex(row[1][0].el) in ('641FF1', 'FF9900'):
+        if len(row) == 2 and all(f for _, f in row) and _fill_hex(row[0][0].el) == _fill_hex(row[1][0].el) in (PAL['primary'], PAL['warm']):
             second = max((m for m, _ in row), key=lambda m: m.sb[0])
-            _set_fill_hex(second.el, 'FF9900' if _fill_hex(second.el) == '641FF1' else '641FF1')
+            _set_fill_hex(second.el, PAL['warm'] if _fill_hex(second.el) == PAL['primary'] else PAL['primary'])
     for m, c, tag, filled in marks:
         # текст без заливки получает плашку, только если ярлык над ним один в ряду (литература сл. 11, 24);
         # ряд ярлыков над текстом без плашек — такое оформление, его не трогаем (интенсив ЕГЭ сл. 4)
@@ -1356,7 +1356,9 @@ def build_title(bld, src, lesson_no, title):
         for rp in tsp.iter(A + 'rPr', A + 'endParaRPr'): rp.set('sz', str(fs * 100))
     for sp in tree.iter(P + 'sp'):
         t = text_of(sp).strip()
-        if t in ('Русский язык', 'История'): set_plain(sp, 'История')
+        if '|' in t and 'Урок' in t:
+            set_plain(sp, 'История | %s | Урок %s' % (DONOR.get('exam') or 'ЕГЭ', lesson_no))
+        elif t in ('Русский язык', 'История'): set_plain(sp, 'История')
         elif t.startswith('Урок'): set_plain(sp, 'Урок %s' % lesson_no)
         elif t.endswith('класс'): set_plain(sp, '%s класс' % GRADE)
     # иллюстрация титула: картинка из исходного титула → в рамку донора
@@ -1476,7 +1478,7 @@ def build_plan(bld, src):
         b = bbox(pic)
         if b and not is_offslide(b) and not is_footer(b) and (spic is None or b[2] * b[3] > spic[1]): spic = (pic, b[2] * b[3])
     dpic = s._element.find('.//p:pic', NS)
-    if spic:
+    if spic and dpic is not None:
         replace_pic_fit(bld, s, dpic, src, spic[0])
     elif WIDE and dpic is not None:
         dpic.getparent().remove(dpic)  # картинка донора — из чужого урока

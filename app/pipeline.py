@@ -51,11 +51,13 @@ def uses_lesson(profile):
     return profile.get('engine', 'rules') != 'reskin'
 
 
-def converter_env(profile, grade, choices=None):
+def converter_env(profile, grade, choices=None, exam=None):
     g = grade_settings(profile, grade)
     env = dict(os.environ, CONV_DIR=str(ROOT), CONV_BASE=str(ROOT / g['base']))
     env.pop('CONV_DONOR', None)
     donor = dict(g.get('donor', {}))
+    if profile.get('palette'): donor['palette'] = profile['palette']
+    if exam: donor['exam'] = exam
     donor.update(choices or {})  # выбор пользователя: {'title': 9, 'bye': 128}
     if donor: env['CONV_DONOR'] = json.dumps(donor)
     return env
@@ -78,12 +80,17 @@ def _sp_text(sp):
 def detect_subject(pptx, subjects):
     """Предмет из тега на титуле старой презентации или None.
     Титул бывает не первым слайдом (старый шаблон 10×7,5″): ищем в первых 8 слайдах тег из списка,
-    а если его нет — тег слева от «N класс» в той же строке («English», «Алгебра»)."""
+    часть строки через «|» («Физика | ЕГЭ»), а если нет — тег слева от «N класс» («English», «Алгебра»)."""
     from pptx import Presentation
     for s in list(Presentation(pptx).slides)[:8]:
         sps = [sp for sp in s._element.iter(P_ + 'sp')]
         hit = next((_sp_text(sp) for sp in sps if _sp_text(sp) in subjects), None)
         if hit: return hit
+        for sp in sps:
+            t = _sp_text(sp)
+            if '|' in t or '·' in t:
+                part = next((p for p in re.split(r'\s*[|·]\s*', t) if p in subjects), None)
+                if part: return part
         grade = next((sp for sp in sps if re.fullmatch(r'\d{1,2} ?класс', _sp_text(sp))), None)
         if grade is None: continue
         box = lambda sp: next(((int(o.get('x')), int(o.get('y'))) for o in sp.iter(A_ + 'off')
@@ -93,6 +100,24 @@ def detect_subject(pptx, subjects):
                 and (b := box(sp)) and abs(b[1] - g[1]) < 150000 and b[0] < g[0]] if g else []
         if left: return min(left)[1]
     return None
+
+
+def detect_exam(pptx, filename='', exams=('ОГЭ', 'ЕГЭ')):
+    """ОГЭ или ЕГЭ по первым слайдам презентации и имени файла, или None если не нашлось (или найдены оба)."""
+    from pptx import Presentation
+    canon = {e.upper(): e for e in exams}
+    rx = re.compile(r'(?<![А-Яа-яЁёA-Za-z0-9])(%s)(?![А-Яа-яЁёA-Za-z0-9])' % '|'.join(re.escape(e) for e in exams), re.I)
+
+    def unique(text):
+        found = {canon[m.group(1).upper()] for m in rx.finditer(text or '')}
+        return next(iter(found)) if len(found) == 1 else None
+
+    slides = list(Presentation(pptx).slides)
+    first3 = ' '.join(_sp_text(sp) for s in slides[:3] for sp in s._element.iter(P_ + 'sp'))
+    if hit := unique(first3): return hit
+    if hit := unique(filename): return hit
+    rest = ' '.join(_sp_text(sp) for s in slides[3:8] for sp in s._element.iter(P_ + 'sp'))
+    return unique(rest)
 
 
 def detect_lesson(pptx):
@@ -117,6 +142,10 @@ def set_subject(pptx, subject, slide_no=1):
         text = ''.join(t.text or '' for t in ts).strip()
         if text == 'История' and subject != 'История':
             ts[0].text = text = subject
+            for t in ts[1:]: t.text = ''
+            changed = True
+        elif text.startswith('История | ') and subject != 'История':
+            ts[0].text = text = subject + text[len('История'):]
             for t in ts[1:]: t.text = ''
             changed = True
         off = sp.find(P_ + 'spPr/' + A_ + 'xfrm/' + A_ + 'off')
@@ -346,7 +375,7 @@ def check_choices(profile, choices):
             raise ConversionError('У шаблона «%s» нет такого варианта слайда.' % profile['name'])
 
 
-def process(src, outdir, lesson, template=DEFAULT_TEMPLATE, progress=lambda step: None, choices=None, subject=None):
+def process(src, outdir, lesson, template=DEFAULT_TEMPLATE, progress=lambda step: None, choices=None, subject=None, exam=None):
     """Обрабатывает одну презентацию. В outdir появятся result.pptx, result.json, slides/, thumbs/, contact.jpg."""
     # абсолютные пути: шаги конвертера работают из папки converter/
     src, outdir = Path(src).resolve(), Path(outdir).resolve()
@@ -383,13 +412,18 @@ def process(src, outdir, lesson, template=DEFAULT_TEMPLATE, progress=lambda step
             log.exception('конвертация (пересадка)')
             raise ConversionError('Не удалось выполнить шаг «конвертация».')
         subject = None
+        exam = None
         if profile.get('source_theme') and profile['source_theme'] not in themes_of(source):
             extra_checks.append({'slide': None, 'text': 'старая презентация не похожа на шаблон «%s» — проверьте результат '
                                                         'внимательно' % profile['source_theme']})
     else:
         ensure_base(template)
+        if profile.get('exams'):
+            exam = (exam or '').strip().upper() or detect_exam(source, src.name, profile['exams']) or ('ОГЭ' if grade == '9' else 'ЕГЭ')
+        else:
+            exam = None
         out = run([sys.executable, 'convert.py', str(source), str(raw), lesson], 'конвертация',
-                  cwd=CONVERTER, env=converter_env(profile, grade, choices))
+                  cwd=CONVERTER, env=converter_env(profile, grade, choices, exam=exam))
         slides = parse_report(out)
         from . import texts
         subject = subject or detect_subject(source, texts.SUBJECTS) or 'История'
@@ -426,7 +460,8 @@ def process(src, outdir, lesson, template=DEFAULT_TEMPLATE, progress=lambda step
         checks.append({'slide': None, 'text': 'старая презентация %s, а выбран шаблон %s — проверьте, всё ли поместилось'
                                               % (fmt(old), fmt(new))})
     checks = sorted(checks + find_stubs(result, profile.get('stub_phrases', []), source), key=lambda c: c['slide'] or 0)
-    data = {'lesson': lesson, 'template': template, 'template_name': profile['name'], 'ratio': profile.get('ratio', '4 / 3'), 'choices': choices or {}, 'subject': subject,
+    data = {'lesson': lesson, 'template': template, 'template_name': profile['name'], 'ratio': profile.get('ratio', '4 / 3'),
+            'choices': choices or {}, 'subject': subject, 'exam': exam,
             'slides': slides, 'previews': previews, 'missing': missing, 'extra': extra,
             'stickers': stickers, 'checks': checks,
             'size_mb': round(result.stat().st_size / 1e6, 1)}
@@ -445,13 +480,14 @@ def main():
     ap.add_argument('lesson', nargs='?', default='', help='класс.урок, например 5.21 (индивидуальным шаблонам не нужен)')
     ap.add_argument('--template', default=DEFAULT_TEMPLATE)
     ap.add_argument('--subject', help='предмет для тега на титуле (по умолчанию — из старой презентации)')
+    ap.add_argument('--exam', help='экзамен для тега на титуле (ОГЭ или ЕГЭ)')
     ap.add_argument('--choice', action='append', default=[], metavar='КЛЮЧ=НОМЕР',
                     help='вариант слайда шаблона, например title=9 или bye=128')
     a = ap.parse_args()
     logging.basicConfig(level=logging.INFO, format='%(asctime)s %(levelname)s %(message)s')
     try:
         d = process(a.src, a.outdir, a.lesson, a.template, progress=lambda s: log.info('шаг: %s', s),
-                    choices=parse_choices(a.choice), subject=a.subject)
+                    choices=parse_choices(a.choice), subject=a.subject, exam=a.exam)
     except ConversionError as e:
         print('ОШИБКА:', e, file=sys.stderr); sys.exit(1)
     print('слайдов:', len(d['previews']), '| размер МБ:', d['size_mb'])

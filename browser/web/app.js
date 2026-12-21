@@ -4,7 +4,7 @@
   'use strict';
   var $ = function (id) { return document.getElementById(id); };
   var meta = null;          // шаблоны, шаги, тексты памятки — из meta.json (его делает browser/build.py)
-  var state = { mode: 'convert', template: null, grade: null, file: null, choices: {}, cleanFile: null };
+  var state = { mode: 'convert', template: null, grade: null, exam: '', file: null, choices: {}, cleanFile: null };
   var worker = null;        // поток с Python: один на одну презентацию
   var job = null;           // что сейчас обрабатывается: { kind, filename, lesson, compress }
   var workerFailed = false;
@@ -109,6 +109,19 @@
     });
     // индивидуальным шаблонам класс, номер урока и предмет не нужны: теги переносятся со старого титула
     ['row-grade', 'row-lesson', 'row-subject'].forEach(function (r) { $(r).hidden = !t.lesson; });
+    var hasExams = Boolean(t.lesson && t.exams && t.exams.length);
+    $('row-exam').hidden = !hasExams;
+    var ebox = $('exams'); ebox.innerHTML = '';
+    if (hasExams) {
+      [''].concat(t.exams).forEach(function (ex) {
+        var b = el('button', { type: 'button', 'data-exam': ex }, ex || 'Авто');
+        b.addEventListener('click', function () { selectExam(ex); });
+        ebox.appendChild(b);
+      });
+      selectExam(t.exams.indexOf(state.exam) >= 0 ? state.exam : '');
+    } else {
+      state.exam = '';
+    }
     var box = $('grades'); box.innerHTML = '';
     t.grades.forEach(function (g) {
       var b = el('button', { type: 'button', 'data-grade': g, 'aria-label': g + ' класс' }, g);
@@ -125,7 +138,7 @@
   function renderChoices() {
     var t = currentTemplate(), rows = $('choice-rows');
     rows.innerHTML = ''; state.choices = {};
-    var first = t.lesson ? 5 : 2;  // номера строк формы идут после «Файла» (и класса, урока, предмета)
+    var first = t.lesson ? (t.exams && t.exams.length ? 6 : 5) : 2;  // номера строк формы идут после «Файла» (и класса, урока, предмета, экзамена)
     t.choices.forEach(function (c, ci) {
       var row = el('div', { class: 'row' });
       var lab = el('div', { class: 'row__label mono muted' }, ('0' + (first + ci)).slice(-2));
@@ -161,6 +174,13 @@
     });
   }
 
+  function selectExam(ex) {
+    state.exam = ex || '';
+    document.querySelectorAll('#exams button').forEach(function (b) {
+      b.setAttribute('aria-pressed', String(b.getAttribute('data-exam') === state.exam));
+    });
+  }
+
   function selectGrade(g) {
     state.grade = g;
     document.querySelectorAll('#grades button').forEach(function (b) {
@@ -183,6 +203,12 @@
     // «5.21 Религия….pptx», «Урок 9.23 Конституция….pptx» → класс и номер урока
     var m = /(?:^|\D)(\d{1,2})\.(\d{1,2})(?!\d)/.exec(f.name);
     if (m && currentTemplate().grades.indexOf(m[1]) >= 0) { selectGrade(m[1]); $('lesson').value = String(+m[2]); }
+    if (currentTemplate().exams && currentTemplate().exams.length) {
+      var hits = currentTemplate().exams.filter(function (ex) {
+        return new RegExp('(?:^|[^А-Яа-яЁёA-Za-z0-9])' + ex + '(?=$|[^А-Яа-яЁёA-Za-z0-9])', 'i').test(f.name);
+      });
+      if (hits.length === 1) selectExam(hits[0]);
+    }
   }
 
   function dropHint() { return 'или нажмите, чтобы выбрать файл · до ' + meta.max_upload_mb + ' МБ'; }
@@ -251,7 +277,8 @@
     showProgress({ status: 'load' });
     if (workerFailed) restartWorker();
     worker.postMessage({ type: 'convert', file: state.file, template: state.template, lesson: lesson, choices: state.choices,
-                         subject: t.lesson ? $('subject').value.trim() : '', base: t.bases[t.lesson ? state.grade : ''] });
+                         subject: t.lesson ? $('subject').value.trim() : '', exam: t.lesson && t.exams ? state.exam : '',
+                         base: t.bases[t.lesson ? state.grade : ''] });
   }
 
   function submitClean() {
@@ -390,7 +417,7 @@
 
   function showResult(r, file) {
     show('result');
-    $('r-meta').textContent = [r.template_name, r.subject, r.lesson && 'урок ' + r.lesson, r.slides.length + ' сл.',
+    $('r-meta').textContent = [r.template_name, r.subject, r.exam, r.lesson && 'урок ' + r.lesson, r.slides.length + ' сл.',
       String(r.size_mb).replace('.', ',') + ' МБ'].filter(Boolean).join(' · ');
     $('r-file').textContent = job.filename;
     if (downloadUrl) URL.revokeObjectURL(downloadUrl);
@@ -440,6 +467,7 @@
   function reset() {
     job = null; state.file = null; state.cleanFile = null;
     $('file').value = ''; $('lesson').value = ''; $('subject').value = '';
+    if (currentTemplate() && currentTemplate().exams) selectExam('');
     $('drop').classList.remove('has-file');
     $('drop-main').textContent = 'Перетащите .pptx сюда';
     $('drop-sub').textContent = dropHint();
