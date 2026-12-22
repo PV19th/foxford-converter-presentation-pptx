@@ -209,12 +209,16 @@
   </section>
 </main>
 
-<div class="viewer" id="viewer" role="dialog" aria-modal="true" aria-label="Просмотр слайда" hidden>
+<div class="viewer" id="viewer" role="dialog" aria-modal="true" aria-label="Просмотр слайда" inert>
   <div class="viewer__bar"><span class="mono" id="v-title"></span><button class="linkbtn" type="button" id="v-close">Закрыть</button></div>
   <div class="viewer__stage">
-    <button class="viewer__nav viewer__nav--prev" type="button" id="v-prev" aria-label="Предыдущий слайд">←</button>
+    <button class="viewer__nav viewer__nav--prev" type="button" id="v-prev" aria-label="Предыдущий слайд">
+      <svg width="20" height="20" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="square" aria-hidden="true"><path d="M12.5 4.5L7 10L12.5 15.5"/></svg>
+    </button>
     <img id="v-img" alt="">
-    <button class="viewer__nav viewer__nav--next" type="button" id="v-next" aria-label="Следующий слайд">→</button>
+    <button class="viewer__nav viewer__nav--next" type="button" id="v-next" aria-label="Следующий слайд">
+      <svg width="20" height="20" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="square" aria-hidden="true"><path d="M7.5 4.5L13 10L7.5 15.5"/></svg>
+    </button>
   </div>
   <p class="viewer__notes" id="v-notes"></p>
 </div>

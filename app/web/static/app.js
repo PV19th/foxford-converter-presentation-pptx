@@ -51,6 +51,19 @@
     return meta.templates.filter(function (t) { return t.id === state.template; })[0];
   }
 
+  function chevronSvg() {
+    var ns = 'http://www.w3.org/2000/svg';
+    var svg = document.createElementNS(ns, 'svg');
+    svg.setAttribute('width', '12'); svg.setAttribute('height', '12');
+    svg.setAttribute('viewBox', '0 0 12 12'); svg.setAttribute('fill', 'none');
+    svg.setAttribute('stroke', 'currentColor'); svg.setAttribute('stroke-width', '1.5');
+    svg.setAttribute('stroke-linecap', 'square'); svg.setAttribute('aria-hidden', 'true');
+    var p = document.createElementNS(ns, 'path');
+    p.setAttribute('d', 'M2.5 4.25L6 7.75L9.5 4.25');
+    svg.appendChild(p);
+    return svg;
+  }
+
   // шаблоны — вкладками; шаблоны с "group" (индивидуальные) — выпадающим списком в той же полосе
   function renderTemplates() {
     var box = $('templates'), host = box.querySelector('.subbar__inner') || box, groups = {};
@@ -67,7 +80,9 @@
         var btn = el('button', { type: 'button', class: 'tab dd__btn', 'aria-haspopup': 'true', 'aria-expanded': 'false',
                                  'data-group': t.group });
         btn.appendChild(el('span', { class: 'dd__label' }, t.group));
-        btn.appendChild(el('span', { class: 'dd__arrow', 'aria-hidden': 'true' }, '▾'));
+        var arrow = el('span', { class: 'dd__arrow', 'aria-hidden': 'true' });
+        arrow.appendChild(chevronSvg());
+        btn.appendChild(arrow);
         btn.addEventListener('click', function (e) { e.stopPropagation(); toggleMenu(g); });
         btn.addEventListener('keydown', function (e) {
           if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
@@ -75,7 +90,8 @@
             toggleMenu(g, e.key === 'ArrowUp' ? 'last' : 'first', true);
           }
         });
-        var menu = el('div', { class: 'dd__menu', role: 'menu', hidden: '' });
+        var menu = el('div', { class: 'dd__menu', role: 'menu' });
+        menu.inert = true;
         menu.addEventListener('keydown', function (e) {
           var items = Array.prototype.slice.call(menu.querySelectorAll('.dd__item'));
           if (!items.length) return;
@@ -103,7 +119,7 @@
     document.addEventListener('keydown', function (e) {
       if (e.key !== 'Escape') return;
       var activeDd = document.activeElement && document.activeElement.closest && document.activeElement.closest('#templates .dd');
-      var openBtn = activeDd && !activeDd.querySelector('.dd__menu').hidden ? activeDd.querySelector('.dd__btn') : null;
+      var openBtn = activeDd && activeDd.querySelector('.dd__menu').classList.contains('is-open') ? activeDd.querySelector('.dd__btn') : null;
       closeMenus(openBtn);
     });
     box.hidden = meta.templates.length < 2;  // выбирать не из чего — полосу не показываем
@@ -112,9 +128,10 @@
 
   function toggleMenu(g, focusPos, forceOpen) {
     var menu = g.querySelector('.dd__menu');
-    var open = forceOpen ? true : menu.hidden;
+    var open = forceOpen ? true : !menu.classList.contains('is-open');
     closeMenus();
-    menu.hidden = !open;
+    menu.classList.toggle('is-open', open);
+    menu.inert = !open;
     g.querySelector('.dd__btn').setAttribute('aria-expanded', String(open));
     if (open) {
       menu.classList.remove('dd__menu--right');
@@ -129,8 +146,8 @@
   function closeMenus(restoreEl) {
     document.querySelectorAll('#templates .dd').forEach(function (g) {
       var menu = g.querySelector('.dd__menu');
-      menu.hidden = true;
-      menu.classList.remove('dd__menu--right');
+      menu.classList.remove('is-open');
+      menu.inert = true;
       g.querySelector('.dd__btn').setAttribute('aria-expanded', 'false');
     });
     if (restoreEl && typeof restoreEl.focus === 'function') restoreEl.focus();
@@ -445,7 +462,7 @@
         : j.kind === 'clean' ? 'Обычно это занимает несколько секунд.' : 'Обычно это занимает около минуты.';
       pct = 0.15 + 0.85 * Math.max(now, 0) / steps.length;
     }
-    $('p-bar').style.width = Math.round(pct * 100) + '%';
+    $('p-bar').style.transform = 'scaleX(' + Math.max(0, Math.min(1, pct)) + ')';
     var ol = $('p-steps'); ol.innerHTML = '';
     steps.forEach(function (s, i) {
       var li = el('li', { class: i < now ? 'is-done' : i === now ? 'is-now' : '' });
@@ -636,7 +653,8 @@
 
   // ---------------------------------------------------------------- просмотр слайда
   function openViewer(i) {
-    var opening = $('viewer').hidden;
+    var viewer = $('viewer');
+    var opening = !viewer.classList.contains('is-open');
     if (opening) viewerTrigger = document.activeElement;
     viewerIndex = Math.max(0, Math.min(slides.length - 1, i));
     var pv = job && job.finished ? '?v=' + Math.round(job.finished * 1000) : '';
@@ -647,7 +665,8 @@
     $('v-prev').disabled = viewerIndex === 0;
     $('v-next').disabled = viewerIndex === slides.length - 1;
     if (opening) {
-      $('viewer').hidden = false;
+      viewer.inert = false;
+      viewer.classList.add('is-open');
       document.body.style.overflow = 'hidden';
       $('v-close').focus();
     } else if (document.activeElement && document.activeElement.disabled) {
@@ -656,7 +675,9 @@
   }
 
   function closeViewer() {
-    $('viewer').hidden = true;
+    var viewer = $('viewer');
+    viewer.classList.remove('is-open');
+    viewer.inert = true;
     document.body.style.overflow = '';
     if (viewerTrigger && viewerTrigger.isConnected && typeof viewerTrigger.focus === 'function') viewerTrigger.focus();
     viewerTrigger = null;
@@ -667,7 +688,7 @@
     $('v-prev').addEventListener('click', function () { openViewer(viewerIndex - 1); });
     $('v-next').addEventListener('click', function () { openViewer(viewerIndex + 1); });
     document.addEventListener('keydown', function (e) {
-      if ($('viewer').hidden) return;
+      if (!$('viewer').classList.contains('is-open')) return;
       if (e.key === 'Escape') { e.preventDefault(); closeViewer(); return; }
       if (e.key === 'ArrowLeft') { e.preventDefault(); openViewer(viewerIndex - 1); return; }
       if (e.key === 'ArrowRight') { e.preventDefault(); openViewer(viewerIndex + 1); return; }

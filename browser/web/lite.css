@@ -4,7 +4,7 @@
   padding: var(--s-5) 0;
   border-bottom: 1px solid var(--line);
 }
-.lite-note__text { margin: 0; max-width: 62ch; }
+.lite-note__text { margin: 0; max-width: 62ch; text-wrap: pretty; }
 
 /* номер слайда в списке «Проверьте слайды» — подпись, а не кнопка: превью здесь нет */
 .slide-no {
