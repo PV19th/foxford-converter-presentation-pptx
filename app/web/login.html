@@ -2,8 +2,11 @@
 <html lang="ru">
 <head>
 <meta charset="utf-8">
-<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="description" content="Вход во внутренний конвертер презентаций Фоксфорда.">
+<meta name="theme-color" content="#ffffff">
 <title>Вход — Конвертер презентаций</title>
+<link rel="icon" type="image/svg+xml" href="/static/favicon.svg">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Iosevka+Charon+Mono:wght@400;700&display=swap">
@@ -11,22 +14,27 @@
 <link rel="stylesheet" href="/static/style.css">
 </head>
 <body>
+<a class="skip-link" href="#main">Перейти к содержимому</a>
 <header class="top">
-  <div class="top__side"></div>
-  <span class="brand">Фоксфорд</span>
-  <div class="top__side top__side--right"><button class="linkbtn" type="button" data-theme-toggle aria-pressed="false">Тёмная</button></div>
+  <div class="wrap top__inner">
+    <div class="top__side"></div>
+    <span class="brand">Фоксфорд</span>
+    <div class="top__side top__side--right"><button class="linkbtn" type="button" data-theme-toggle aria-pressed="false">Тёмная</button></div>
+  </div>
 </header>
-<div class="subbar"><span class="subbar__label mono muted">Конвертер презентаций</span></div>
-<main>
+<div class="subbar">
+  <div class="wrap subbar__inner"><span class="subbar__label mono muted">Конвертер презентаций</span></div>
+</div>
+<main id="main" tabindex="-1">
   <div class="hero"><h1>Вход</h1></div>
   <form class="form" method="post" action="/login">
     <div class="row">
       <label class="row__label mono muted" for="password">01<b>Пароль</b></label>
       <div>
-        <div class="lesson" style="width:100%"><input id="password" name="password" type="password"
-             autocomplete="current-password" autofocus required style="padding-left:12px;font-family:var(--sans);font-size:16px"></div>
-        <p class="error" id="error" role="alert" hidden></p>
-        <p class="hint mono muted">Пароль выдаёт автор сайта</p>
+        <input class="field" id="password" name="password" type="password"
+               autocomplete="current-password" aria-describedby="password-hint" autofocus required>
+        <p class="field-error" id="error" role="alert" hidden></p>
+        <p class="hint" id="password-hint">Пароль выдаёт автор сайта</p>
       </div>
     </div>
     <div class="actions"><button class="btn btn--accent" type="submit">Войти</button></div>
@@ -36,8 +44,12 @@
   var e = new URLSearchParams(location.search).get('e');
   if (e) {
     var el = document.getElementById('error');
-    el.textContent = e === 'wait' ? 'Слишком много попыток. Подождите 10 минут.' : 'Неверный пароль.';
+    var pw = document.getElementById('password');
+    el.textContent = e === 'wait' ? 'Слишком много попыток. Подождите 10\u00A0минут.' : 'Неверный пароль.';
     el.hidden = false;
+    pw.classList.add('is-invalid');
+    pw.setAttribute('aria-invalid', 'true');
+    pw.setAttribute('aria-describedby', 'error password-hint');
   }
 </script>
 </body>

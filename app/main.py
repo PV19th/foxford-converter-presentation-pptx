@@ -67,7 +67,7 @@ def version(paths):
 
 def page(name):
     html = (WEB / name).read_text('utf8')
-    for f in ('style.css', 'app.js', 'theme.js'):
+    for f in ('style.css', 'app.js', 'theme.js', 'favicon.svg'):
         html = html.replace('/static/%s"' % f, '/static/%s?v=%s"' % (f, version([WEB / 'static' / f])))
     if config.LOCAL_MODE:  # в приложении на компьютере входа нет — и кнопки «Выйти» тоже
         html = re.sub(r'<form method="post" action="/logout">.*?</form>', '', html)

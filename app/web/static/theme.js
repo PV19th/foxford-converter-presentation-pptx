@@ -19,8 +19,14 @@
 
   function currentTheme() { return savedTheme() || systemTheme(); }
 
+  function updateThemeColor(dark) {
+    var meta = document.querySelector('meta[name="theme-color"]');
+    if (meta) meta.setAttribute('content', dark ? '#101010' : '#ffffff');
+  }
+
   function updateButtons() {
     var dark = root.getAttribute('data-theme') === 'dark';
+    updateThemeColor(dark);
     document.querySelectorAll('[data-theme-toggle]').forEach(function (b) {
       b.textContent = dark ? 'Светлая' : 'Тёмная';
       b.setAttribute('aria-pressed', String(dark));

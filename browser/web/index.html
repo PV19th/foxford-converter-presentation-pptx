@@ -2,10 +2,13 @@
 <html lang="ru">
 <head>
 <meta charset="utf-8">
-<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <meta name="robots" content="noindex, nofollow">
+<meta name="description" content="Конвертер презентаций Фоксфорда в браузере: перенос уроков в новый шаблон и очистка макетов локально без отправки файлов.">
+<meta name="theme-color" content="#ffffff">
 <title>Конвертер презентаций — Фоксфорд</title>
 <!-- Версия «в браузере»: упрощённая копия app/web/index.html — без входа, превью и ИИ (browser/README.md) -->
+<link rel="icon" type="image/svg+xml" href="favicon.svg?v=0">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Iosevka+Charon+Mono:wght@400;700&display=swap">
@@ -14,17 +17,22 @@
 <link rel="stylesheet" href="lite.css?v=0">
 </head>
 <body>
+<a class="skip-link" href="#main">Перейти к содержимому</a>
 <header class="top">
-  <nav class="top__side">
-    <button class="linkbtn" type="button" data-mode="convert" aria-pressed="true">Перенос</button>
-    <button class="linkbtn" type="button" data-mode="clean" aria-pressed="false">Очистка макетов</button>
-  </nav>
-  <a class="brand" href="./">Фоксфорд</a>
-  <div class="top__side top__side--right"><button class="linkbtn" type="button" data-theme-toggle aria-pressed="false">Тёмная</button></div>
+  <div class="wrap top__inner">
+    <nav class="top__side" aria-label="Режимы работы">
+      <button class="linkbtn" type="button" data-mode="convert" aria-pressed="true">Перенос</button>
+      <button class="linkbtn" type="button" data-mode="clean" aria-pressed="false">Очистка макетов</button>
+    </nav>
+    <a class="brand" href="./">Фоксфорд</a>
+    <div class="top__side top__side--right"><button class="linkbtn" type="button" data-theme-toggle aria-pressed="false">Тёмная</button></div>
+  </div>
 </header>
-<div class="subbar" id="templates" role="group" aria-label="Шаблон"></div>
+<div class="subbar" id="templates" role="group" aria-label="Шаблон">
+  <div class="wrap subbar__inner"></div>
+</div>
 
-<main>
+<main id="main" tabindex="-1">
   <!-- 1. форма -->
   <section id="view-form">
     <div class="hero">
@@ -34,13 +42,14 @@
     </div>
     <form class="form" id="form" novalidate>
       <div class="row">
-        <div class="row__label mono muted">01<b>Файл</b></div>
+        <label class="row__label mono muted" for="file">01<b>Файл</b></label>
         <div>
-          <label class="drop" id="drop" tabindex="0">
-            <input type="file" id="file" accept=".pptx" hidden>
+          <label class="drop" id="drop" for="file">
+            <input type="file" id="file" accept=".pptx" class="sr-only" aria-describedby="drop-sub">
             <span class="drop__main" id="drop-main">Перетащите .pptx сюда</span>
-            <span class="mono muted" id="drop-sub">или нажмите, чтобы выбрать файл</span>
+            <span class="hint" id="drop-sub">или нажмите, чтобы выбрать файл</span>
           </label>
+          <p class="field-error" id="file-error" role="alert" hidden></p>
         </div>
       </div>
       <div class="row" id="row-grade">
@@ -48,27 +57,28 @@
         <div class="seg" id="grades" role="group" aria-label="Класс"></div>
       </div>
       <div class="row" id="row-lesson">
-        <div class="row__label mono muted">03<b>Номер урока</b></div>
+        <label class="row__label mono muted" for="lesson">03<b>Номер урока</b></label>
         <div>
-          <div class="lesson"><span id="lesson-prefix">5.</span>
-            <input id="lesson" inputmode="numeric" maxlength="2" autocomplete="off" aria-label="Номер урока" placeholder="21"></div>
-          <p class="hint mono muted">Если номер есть в имени файла, он подставится сам</p>
+          <div class="lesson" id="lesson-box"><span id="lesson-prefix">5.</span>
+            <input id="lesson" inputmode="numeric" maxlength="2" autocomplete="off" aria-describedby="lesson-hint" placeholder="21"></div>
+          <p class="hint" id="lesson-hint">Если номер есть в имени файла, он подставится сам</p>
+          <p class="field-error" id="lesson-error" role="alert" hidden></p>
         </div>
       </div>
       <div class="row" id="row-subject">
-        <div class="row__label mono muted">04<b>Предмет</b></div>
+        <label class="row__label mono muted" for="subject">04<b>Предмет</b></label>
         <div>
-          <input class="field" id="subject" list="subjects" maxlength="40" autocomplete="off" aria-label="Предмет"
+          <input class="field" id="subject" list="subjects" maxlength="40" autocomplete="off" aria-describedby="subject-hint"
                  placeholder="Например, Биология">
           <datalist id="subjects"></datalist>
-          <p class="hint mono muted">Можно оставить пустым — предмет подставится из старой презентации</p>
+          <p class="hint" id="subject-hint">Можно оставить пустым — предмет подставится из старой презентации</p>
         </div>
       </div>
       <div class="row" id="row-exam" hidden>
         <div class="row__label mono muted">05<b>Экзамен</b></div>
         <div>
           <div class="seg" id="exams" role="group" aria-label="Экзамен"></div>
-          <p class="hint mono muted">По умолчанию определится из презентации — если нет, выберите вручную</p>
+          <p class="hint">По умолчанию определится из презентации — если нет, выберите вручную</p>
         </div>
       </div>
       <div id="choice-rows"></div>  <!-- варианты слайдов шаблона: титул, прощание… -->
@@ -88,23 +98,24 @@
     </div>
     <form class="form" id="c-form" novalidate>
       <div class="row">
-        <div class="row__label mono muted">01<b>Файл</b></div>
+        <label class="row__label mono muted" for="c-file">01<b>Файл</b></label>
         <div>
-          <label class="drop" id="c-drop" tabindex="0">
-            <input type="file" id="c-file" accept=".pptx" hidden>
+          <label class="drop" id="c-drop" for="c-file">
+            <input type="file" id="c-file" accept=".pptx" class="sr-only" aria-describedby="c-drop-sub">
             <span class="drop__main" id="c-drop-main">Перетащите .pptx сюда</span>
-            <span class="mono muted" id="c-drop-sub">или нажмите, чтобы выбрать файл</span>
+            <span class="hint" id="c-drop-sub">или нажмите, чтобы выбрать файл</span>
           </label>
+          <p class="field-error" id="c-file-error" role="alert" hidden></p>
         </div>
       </div>
       <div class="row">
-        <div class="row__label mono muted">02<b>Сжатие</b></div>
+        <label class="row__label mono muted" for="c-compress">02<b>Сжатие</b></label>
         <div>
           <label class="opt">
-            <input type="checkbox" id="c-compress">
-            <span>Сжать тяжёлые картинки, если после очистки файл останется больше 50 МБ</span>
+            <input type="checkbox" id="c-compress" aria-describedby="c-compress-hint">
+            <span>Сжать тяжёлые картинки, если после очистки файл останется больше 50&nbsp;МБ</span>
           </label>
-          <p class="hint mono muted">По умолчанию качество картинок не меняется — удаляются только лишние макеты и дубли</p>
+          <p class="hint" id="c-compress-hint">По умолчанию качество картинок не меняется — удаляются только лишние макеты и дубли</p>
         </div>
       </div>
       <p class="error" id="c-error" role="alert" hidden></p>
@@ -150,20 +161,22 @@
         <p class="mono muted" id="r-meta"></p>
         <p class="file" id="r-file"></p>
       </div>
-      <div class="actions" style="padding-top:0">
-        <a class="btn btn--accent" id="r-download" href="#">Скачать .pptx</a>
+      <div class="actions actions--flush">
+        <a class="btn btn--accent" id="r-download">Скачать .pptx</a>
         <button class="btn" type="button" data-new>Новая презентация</button>
       </div>
     </div>
-    <p class="muted lite-note">Превью слайдов в этой версии нет: откройте скачанный файл в PowerPoint и просмотрите
-      слайды из списка «Проверьте слайды». Файл хранится только в этой вкладке — скачайте его до того, как закроете её.</p>
+    <div class="lite-note">
+      <p class="muted lite-note__text">Превью слайдов в этой версии нет: откройте скачанный файл в PowerPoint и просмотрите
+        слайды из списка «Проверьте слайды». Файл хранится только в этой вкладке — скачайте его до того, как закроете её.</p>
+    </div>
     <div class="cols">
       <div class="col"><h2>Проверьте слайды</h2><div id="r-checks"></div></div>
       <div class="col"><h2>Сверка текста</h2><div id="r-words"></div></div>
     </div>
     <div class="checks">
       <h2>Проверьте вручную</h2>
-      <p class="muted" style="margin:-8px 0 16px">Этого конвертер не делает сам. Отметки — только для вас, они не сохраняются.</p>
+      <p class="muted checks__sub">Этого конвертер не делает сам. Отметки — только для вас, они не сохраняются.</p>
       <ul id="r-manual"></ul>
     </div>
   </section>
@@ -176,17 +189,19 @@
         <p class="mono muted" id="cr-meta"></p>
         <p class="file" id="cr-file"></p>
       </div>
-      <div class="actions" style="padding-top:0">
-        <a class="btn btn--accent" id="cr-download" href="#">Скачать .pptx</a>
+      <div class="actions actions--flush">
+        <a class="btn btn--accent" id="cr-download">Скачать .pptx</a>
         <button class="btn" type="button" data-new>Новая презентация</button>
       </div>
     </div>
-    <p class="muted lite-note">Файл хранится только в этой вкладке — скачайте его до того, как закроете её.</p>
+    <div class="lite-note">
+      <p class="muted lite-note__text">Файл хранится только в этой вкладке — скачайте его до того, как закроете её.</p>
+    </div>
     <div class="cols">
       <div class="col">
         <h2>Размер файла</h2>
         <p class="clean-big" id="cr-size"></p>
-        <p class="muted" id="cr-size-note" style="margin:0"></p>
+        <p class="muted clean-size-note" id="cr-size-note"></p>
       </div>
       <div class="col">
         <h2>Что очищено</h2>

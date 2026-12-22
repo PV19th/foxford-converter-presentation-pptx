@@ -3,6 +3,7 @@
 (function () {
   'use strict';
   var $ = function (id) { return document.getElementById(id); };
+  var NBSP = '\u00A0';
   var meta = null;          // шаблоны, шаги, тексты памятки — из meta.json (его делает browser/build.py)
   var state = { mode: 'convert', template: null, grade: null, exam: '', file: null, choices: {}, cleanFile: null };
   var worker = null;        // поток с Python: один на одну презентацию
@@ -44,12 +45,12 @@
 
   // шаблоны — вкладками; шаблоны с "group" (индивидуальные) — выпадающим списком в той же полосе
   function renderTemplates() {
-    var box = $('templates'), groups = {};
+    var box = $('templates'), host = box.querySelector('.subbar__inner') || box, groups = {};
     meta.templates.forEach(function (t) {
       if (!t.group) {
         var b = el('button', { type: 'button', class: 'tab', 'data-id': t.id }, t.name);
         b.addEventListener('click', function () { selectTemplate(t.id); });
-        box.appendChild(b);
+        host.appendChild(b);
         return;
       }
       var g = groups[t.group];
@@ -60,32 +61,71 @@
         btn.appendChild(el('span', { class: 'dd__label' }, t.group));
         btn.appendChild(el('span', { class: 'dd__arrow', 'aria-hidden': 'true' }, '▾'));
         btn.addEventListener('click', function (e) { e.stopPropagation(); toggleMenu(g); });
+        btn.addEventListener('keydown', function (e) {
+          if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
+            e.preventDefault();
+            toggleMenu(g, e.key === 'ArrowUp' ? 'last' : 'first', true);
+          }
+        });
+        var menu = el('div', { class: 'dd__menu', role: 'menu', hidden: '' });
+        menu.addEventListener('keydown', function (e) {
+          var items = Array.prototype.slice.call(menu.querySelectorAll('.dd__item'));
+          if (!items.length) return;
+          var idx = items.indexOf(document.activeElement);
+          if (e.key === 'ArrowDown') { e.preventDefault(); items[(idx + 1) % items.length].focus(); }
+          else if (e.key === 'ArrowUp') { e.preventDefault(); items[(idx - 1 + items.length) % items.length].focus(); }
+          else if (e.key === 'Home') { e.preventDefault(); items[0].focus(); }
+          else if (e.key === 'End') { e.preventDefault(); items[items.length - 1].focus(); }
+          else if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); closeMenus(btn); }
+          else if (e.key === 'Tab') { closeMenus(); }
+        });
         g.appendChild(btn);
-        g.appendChild(el('div', { class: 'dd__menu', role: 'menu', hidden: '' }));
-        box.appendChild(g);
+        g.appendChild(menu);
+        host.appendChild(g);
       }
       var item = el('button', { type: 'button', class: 'dd__item', role: 'menuitemradio', 'data-id': t.id }, t.name);
-      item.addEventListener('click', function () { closeMenus(); selectTemplate(t.id); });
+      item.addEventListener('click', function (e) {
+        var btn = g.querySelector('.dd__btn');
+        closeMenus(e.detail === 0 ? btn : null);
+        selectTemplate(t.id);
+      });
       g.querySelector('.dd__menu').appendChild(item);
     });
-    document.addEventListener('click', closeMenus);
-    document.addEventListener('keydown', function (e) { if (e.key === 'Escape') closeMenus(); });
+    document.addEventListener('click', function () { closeMenus(); });
+    document.addEventListener('keydown', function (e) {
+      if (e.key !== 'Escape') return;
+      var activeDd = document.activeElement && document.activeElement.closest && document.activeElement.closest('#templates .dd');
+      var openBtn = activeDd && !activeDd.querySelector('.dd__menu').hidden ? activeDd.querySelector('.dd__btn') : null;
+      closeMenus(openBtn);
+    });
     box.hidden = meta.templates.length < 2;  // выбирать не из чего — полосу не показываем
     selectTemplate(meta.templates[0].id);
   }
 
-  function toggleMenu(g) {
-    var open = g.querySelector('.dd__menu').hidden;
+  function toggleMenu(g, focusPos, forceOpen) {
+    var menu = g.querySelector('.dd__menu');
+    var open = forceOpen ? true : menu.hidden;
     closeMenus();
-    g.querySelector('.dd__menu').hidden = !open;
+    menu.hidden = !open;
     g.querySelector('.dd__btn').setAttribute('aria-expanded', String(open));
+    if (open) {
+      menu.classList.remove('dd__menu--right');
+      if (menu.getBoundingClientRect().right > window.innerWidth - 8) menu.classList.add('dd__menu--right');
+      if (focusPos) {
+        var items = menu.querySelectorAll('.dd__item');
+        if (items.length) items[focusPos === 'last' ? items.length - 1 : 0].focus();
+      }
+    }
   }
 
-  function closeMenus() {
+  function closeMenus(restoreEl) {
     document.querySelectorAll('#templates .dd').forEach(function (g) {
-      g.querySelector('.dd__menu').hidden = true;
+      var menu = g.querySelector('.dd__menu');
+      menu.hidden = true;
+      menu.classList.remove('dd__menu--right');
       g.querySelector('.dd__btn').setAttribute('aria-expanded', 'false');
     });
+    if (restoreEl && typeof restoreEl.focus === 'function') restoreEl.focus();
   }
 
   // пропорции слайдов шаблона (4 / 3 или 16 / 9) — для плиток выбора
@@ -109,6 +149,7 @@
     });
     // индивидуальным шаблонам класс, номер урока и предмет не нужны: теги переносятся со старого титула
     ['row-grade', 'row-lesson', 'row-subject'].forEach(function (r) { $(r).hidden = !t.lesson; });
+    if (!t.lesson) setLessonError('');
     var hasExams = Boolean(t.lesson && t.exams && t.exams.length);
     $('row-exam').hidden = !hasExams;
     var ebox = $('exams'); ebox.innerHTML = '';
@@ -161,7 +202,7 @@
         grid.appendChild(b);
       });
       body.appendChild(grid);
-      if (c.hint) body.appendChild(el('p', { class: 'hint mono muted' }, c.hint));
+      if (c.hint) body.appendChild(el('p', { class: 'hint' }, c.hint));
       row.appendChild(lab); row.appendChild(body); rows.appendChild(row);
       selectChoice(grid, c.key, zero ? 0 : c.default);
     });
@@ -189,20 +230,59 @@
     $('lesson-prefix').textContent = g + '.';
   }
 
-  function sizeMb(n) { return (n / 1024 / 1024).toFixed(1).replace('.', ',') + ' МБ'; }
+  function sizeMb(n) { return (n / 1024 / 1024).toFixed(1).replace('.', ',') + NBSP + 'МБ'; }
+
+  function setFieldError(inputEl, boxEl, errEl, msg, baseDescId) {
+    errEl.textContent = msg || '';
+    errEl.hidden = !msg;
+    if (boxEl) boxEl.classList.toggle('is-invalid', Boolean(msg));
+    if (msg) {
+      inputEl.setAttribute('aria-invalid', 'true');
+      inputEl.setAttribute('aria-describedby', errEl.id + (baseDescId ? ' ' + baseDescId : ''));
+    } else {
+      inputEl.removeAttribute('aria-invalid');
+      if (baseDescId) inputEl.setAttribute('aria-describedby', baseDescId);
+      else inputEl.removeAttribute('aria-describedby');
+    }
+  }
+
+  function focusInvalid(inputEl, scrollEl) {
+    var target = scrollEl || inputEl;
+    if (target && target.scrollIntoView) target.scrollIntoView({ block: 'center', behavior: 'auto' });
+    if (inputEl && inputEl.focus) {
+      try { inputEl.focus({ preventScroll: true }); } catch (_) { inputEl.focus(); }
+    }
+  }
+
+  function setFileError(msg) { setFieldError($('file'), $('drop'), $('file-error'), msg, 'drop-sub'); }
+  function setLessonError(msg) { setFieldError($('lesson'), $('lesson-box'), $('lesson-error'), msg, 'lesson-hint'); }
+  function setCleanFileError(msg) { setFieldError($('c-file'), $('c-drop'), $('c-file-error'), msg, 'c-drop-sub'); }
 
   function setFile(f) {
     formError('');
+    setFileError('');
     if (!f) return;
-    if (!/\.pptx$/i.test(f.name)) { formError('Нужен файл .pptx. Старый формат .ppt сначала пересохраните в .pptx.'); return; }
-    if (f.size > meta.max_upload_mb * 1024 * 1024) { formError('Файл больше ' + meta.max_upload_mb + ' МБ.'); return; }
+    if (!/\.pptx$/i.test(f.name)) {
+      setFileError('Нужен файл .pptx. Старый формат .ppt сначала пересохраните в .pptx.');
+      focusInvalid($('file'), $('drop'));
+      return;
+    }
+    if (f.size > meta.max_upload_mb * 1024 * 1024) {
+      setFileError('Файл больше ' + meta.max_upload_mb + NBSP + 'МБ.');
+      focusInvalid($('file'), $('drop'));
+      return;
+    }
     state.file = f;
     $('drop').classList.add('has-file');
     $('drop-main').textContent = f.name;
     $('drop-sub').textContent = sizeMb(f.size) + ' · нажмите, чтобы заменить';
     // «5.21 Религия….pptx», «Урок 9.23 Конституция….pptx» → класс и номер урока
     var m = /(?:^|\D)(\d{1,2})\.(\d{1,2})(?!\d)/.exec(f.name);
-    if (m && currentTemplate().grades.indexOf(m[1]) >= 0) { selectGrade(m[1]); $('lesson').value = String(+m[2]); }
+    if (m && currentTemplate().grades.indexOf(m[1]) >= 0) {
+      selectGrade(m[1]);
+      $('lesson').value = String(+m[2]);
+      setLessonError('');
+    }
     if (currentTemplate().exams && currentTemplate().exams.length) {
       var hits = currentTemplate().exams.filter(function (ex) {
         return new RegExp('(?:^|[^А-Яа-яЁёA-Za-z0-9])' + ex + '(?=$|[^А-Яа-яЁёA-Za-z0-9])', 'i').test(f.name);
@@ -211,17 +291,26 @@
     }
   }
 
-  function dropHint() { return 'или нажмите, чтобы выбрать файл · до ' + meta.max_upload_mb + ' МБ'; }
-  function cleanDropHint() { return 'или нажмите, чтобы выбрать файл · до ' + meta.max_cleanup_mb + ' МБ'; }
+  function dropHint() { return 'или нажмите, чтобы выбрать файл · до ' + meta.max_upload_mb + NBSP + 'МБ'; }
+  function cleanDropHint() { return 'или нажмите, чтобы выбрать файл · до ' + meta.max_cleanup_mb + NBSP + 'МБ'; }
 
   function formError(msg) { $('form-error').textContent = msg; $('form-error').hidden = !msg; }
   function cleanError(msg) { $('c-error').textContent = msg; $('c-error').hidden = !msg; }
 
   function setCleanFile(f) {
     cleanError('');
+    setCleanFileError('');
     if (!f) return;
-    if (!/\.pptx$/i.test(f.name)) { cleanError('Нужен файл .pptx. Старый формат .ppt сначала пересохраните в .pptx.'); return; }
-    if (f.size > meta.max_cleanup_mb * 1024 * 1024) { cleanError('Файл больше ' + meta.max_cleanup_mb + ' МБ.'); return; }
+    if (!/\.pptx$/i.test(f.name)) {
+      setCleanFileError('Нужен файл .pptx. Старый формат .ppt сначала пересохраните в .pptx.');
+      focusInvalid($('c-file'), $('c-drop'));
+      return;
+    }
+    if (f.size > meta.max_cleanup_mb * 1024 * 1024) {
+      setCleanFileError('Файл больше ' + meta.max_cleanup_mb + NBSP + 'МБ.');
+      focusInvalid($('c-file'), $('c-drop'));
+      return;
+    }
     state.cleanFile = f;
     $('c-drop').classList.add('has-file');
     $('c-drop-main').textContent = f.name;
@@ -230,7 +319,6 @@
 
   function bindDrop(drop, input, onFile) {
     input.addEventListener('change', function () { onFile(input.files[0]); });
-    drop.addEventListener('keydown', function (e) { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); input.click(); } });
     ['dragenter', 'dragover'].forEach(function (t) {
       drop.addEventListener(t, function (e) { e.preventDefault(); drop.classList.add('is-over'); });
     });
@@ -242,7 +330,10 @@
 
   function bindForm() {
     bindDrop($('drop'), $('file'), setFile);
-    $('lesson').addEventListener('input', function () { this.value = this.value.replace(/\D/g, '').slice(0, 2); });
+    $('lesson').addEventListener('input', function () {
+      this.value = this.value.replace(/\D/g, '').slice(0, 2);
+      if (this.value && +this.value >= 1) setLessonError('');
+    });
     $('form').addEventListener('submit', function (e) { e.preventDefault(); submit(); });
 
     bindDrop($('c-drop'), $('c-file'), setCleanFile);
@@ -266,13 +357,23 @@
   function restartWorker() { if (worker) worker.terminate(); workerFailed = false; startWorker(); }
 
   function submit() {
-    var n = $('lesson').value, t = currentTemplate(), lesson = '';
-    if (!state.file) return formError('Выберите файл презентации.');
-    if (t.lesson) {
-      if (!n || +n < 1) return formError('Укажите номер урока.');
-      lesson = state.grade + '.' + (+n);
-    }
+    var n = $('lesson').value, t = currentTemplate(), lesson = '', firstInvalid = null;
     formError('');
+    setFileError('');
+    setLessonError('');
+    if (!state.file) {
+      setFileError('Выберите файл презентации.');
+      firstInvalid = [$('file'), $('drop')];
+    }
+    if (t.lesson) {
+      if (!n || +n < 1) {
+        setLessonError('Укажите номер урока.');
+        if (!firstInvalid) firstInvalid = [$('lesson'), $('lesson-box')];
+      } else {
+        lesson = state.grade + '.' + (+n);
+      }
+    }
+    if (firstInvalid) { focusInvalid(firstInvalid[0], firstInvalid[1]); return; }
     job = { kind: 'convert', filename: state.file.name.normalize('NFC'), lesson: lesson };
     showProgress({ status: 'load' });
     if (workerFailed) restartWorker();
@@ -282,8 +383,13 @@
   }
 
   function submitClean() {
-    if (!state.cleanFile) return cleanError('Выберите файл презентации.');
     cleanError('');
+    setCleanFileError('');
+    if (!state.cleanFile) {
+      setCleanFileError('Выберите файл презентации.');
+      focusInvalid($('c-file'), $('c-drop'));
+      return;
+    }
     var compress = $('c-compress').checked;
     job = { kind: 'clean', filename: state.cleanFile.name.normalize('NFC'), compress: compress };
     showProgress({ status: 'load' });
@@ -324,7 +430,7 @@
     var tail = isClean ? cleanStepsFor(job.compress) : meta.steps;
     var steps = [['load', isClean ? 'Загрузка модуля очистки' : 'Загрузка конвертера и шаблона']].concat(tail), now = 0, pct = 0.02;
     if (m.status === 'base') {
-      $('p-status').textContent = 'Загрузка шаблона · ' + Math.round(m.pct * 100) + ' %';
+      $('p-status').textContent = 'Загрузка шаблона · ' + Math.round(m.pct * 100) + NBSP + '%';
       pct = 0.05 + 0.2 * m.pct;
     } else if (m.status === 'step') {
       now = steps.map(function (s) { return s[0]; }).indexOf(m.step);
@@ -334,10 +440,10 @@
       $('p-status').textContent = isClean ? 'Загрузка модуля очистки' : 'Загрузка конвертера';
     }
     $('p-sub').textContent = now === 0
-      ? (isClean ? 'В первый раз загружается около 15 МБ. Потом браузер берёт их из своей памяти.'
-                 : 'В первый раз это дольше: загружается около 65 МБ. Потом браузер берёт их из своей памяти.')
+      ? (isClean ? 'В первый раз загружается около 15' + NBSP + 'МБ. Потом браузер берёт их из своей памяти.'
+                 : 'В первый раз это дольше: загружается около 65' + NBSP + 'МБ. Потом браузер берёт их из своей памяти.')
       : (isClean ? 'Обычно это занимает несколько секунд. Файл обрабатывается на вашем компьютере.'
-                 : 'Обычно это занимает 1–3 минуты. Файл обрабатывается на вашем компьютере.');
+                 : 'Обычно это занимает 1–3' + NBSP + 'минуты. Файл обрабатывается на вашем компьютере.');
     $('p-bar').style.width = Math.round(pct * 100) + '%';
     var ol = $('p-steps'); ol.innerHTML = '';
     steps.forEach(function (s, i) {
@@ -366,7 +472,7 @@
 
   // ---------------------------------------------------------------- результат
   function capital(t) { return t.charAt(0).toUpperCase() + t.slice(1); }
-  function fmtMb(v) { return String(v).replace('.', ',') + ' МБ'; }
+  function fmtMb(v) { return String(v).replace('.', ',') + NBSP + 'МБ'; }
 
   function addStatRow(ul, label, val) {
     var li = el('li');
@@ -377,7 +483,7 @@
 
   function showCleanResult(r, file) {
     show('clean-result');
-    $('cr-meta').textContent = [r.slides + ' сл.', fmtMb(r.size_before_mb) + ' → ' + fmtMb(r.size_after_mb)].join(' · ');
+    $('cr-meta').textContent = [r.slides + NBSP + 'сл.', fmtMb(r.size_before_mb) + ' → ' + fmtMb(r.size_after_mb)].join(' · ');
     $('cr-file').textContent = job.filename;
     if (downloadUrl) URL.revokeObjectURL(downloadUrl);
     downloadUrl = URL.createObjectURL(new Blob([file],
@@ -387,7 +493,7 @@
 
     var sizeEl = $('cr-size');
     sizeEl.textContent = fmtMb(r.size_before_mb) + ' → ' + fmtMb(r.size_after_mb);
-    if (r.saved_pct > 0) sizeEl.appendChild(el('span', { class: 'clean-badge mono' }, '−' + r.saved_pct + ' %'));
+    if (r.saved_pct > 0) sizeEl.appendChild(el('span', { class: 'clean-badge mono' }, '−' + r.saved_pct + NBSP + '%'));
 
     if (r.compressed) {
       $('cr-size-note').textContent = 'После очистки макетов было ' + fmtMb(r.size_after_clean_mb) + ', затем дополнительно сжаты тяжёлые картинки.';
@@ -417,8 +523,8 @@
 
   function showResult(r, file) {
     show('result');
-    $('r-meta').textContent = [r.template_name, r.subject, r.exam, r.lesson && 'урок ' + r.lesson, r.slides.length + ' сл.',
-      String(r.size_mb).replace('.', ',') + ' МБ'].filter(Boolean).join(' · ');
+    $('r-meta').textContent = [r.template_name, r.subject, r.exam, r.lesson && 'урок ' + r.lesson, r.slides.length + NBSP + 'сл.',
+      String(r.size_mb).replace('.', ',') + NBSP + 'МБ'].filter(Boolean).join(' · ');
     $('r-file').textContent = job.filename;
     if (downloadUrl) URL.revokeObjectURL(downloadUrl);
     downloadUrl = URL.createObjectURL(new Blob([file],
@@ -446,11 +552,11 @@
     box.innerHTML = '';
     if (!words.length) box.appendChild(el('p', { class: 'empty' }, 'Все слова из старой презентации на месте.'));
     else {
-      box.appendChild(el('p', { style: 'margin:0' }, 'Эти слова есть в старой презентации, но не нашлись в новой:'));
+      box.appendChild(el('p', { class: 'words__lead' }, 'Эти слова есть в старой презентации, но не нашлись в новой:'));
       var w = el('div', { class: 'words' });
       words.forEach(function (k) { w.appendChild(el('span', null, r.missing[k] > 1 ? k + ' ×' + r.missing[k] : k)); });
       box.appendChild(w);
-      box.appendChild(el('p', { class: 'muted', style: 'margin:12px 0 0;font-size:13px' },
+      box.appendChild(el('p', { class: 'muted words__note' },
         'Если это кнопки старого шаблона («Вернуться к навигации» и т. п.) или слова, разбитые в исходнике на части, — всё в порядке.'));
     }
 
@@ -471,12 +577,12 @@
     $('drop').classList.remove('has-file');
     $('drop-main').textContent = 'Перетащите .pptx сюда';
     $('drop-sub').textContent = dropHint();
-    formError('');
+    formError(''); setFileError(''); setLessonError('');
     $('c-file').value = '';
     $('c-drop').classList.remove('has-file');
     $('c-drop-main').textContent = 'Перетащите .pptx сюда';
     $('c-drop-sub').textContent = cleanDropHint();
-    cleanError('');
+    cleanError(''); setCleanFileError('');
     show(state.mode === 'clean' ? 'clean-form' : 'form');
   }
 
